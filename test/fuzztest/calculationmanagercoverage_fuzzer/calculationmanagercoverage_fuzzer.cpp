@@ -31,18 +31,76 @@ const float LUX_MAX = 100000.0f;
 const int32_t BRIGHTNESS_MAX = 255;
 const int32_t LOOP_COUNT = 100;
 const int32_t LOOP_STEP = 10;
-const int32_t MODE_DIVISOR_TWO = 2;
-const int32_t MODE_DIVISOR_THREE = 3;
+const int32_t SIZE_TWO = 2;
+const int32_t SIZE_THREE = 3;
 const int32_t FOLD_STATUS_UNKNOWN = 0;
 const int32_t FOLD_STATUS_EXPAND = 1;
 const int32_t FOLD_STATUS_FOLDED = 2;
 const int32_t FOLD_STATUS_HALF_FOLD = 3;
+
+void TestInterpolation(BrightnessCalculationManager& manager, float luxValue)
+{
+    manager.GetInterpolatedValue(luxValue);
+    manager.GetInterpolatedValue(0.0f);
+    manager.GetInterpolatedValue(LUX_LOW);
+    manager.GetInterpolatedValue(LUX_MEDIUM);
+    manager.GetInterpolatedValue(LUX_HIGH);
+    manager.GetInterpolatedValue(-LUX_LOW);
 }
 
-/* Fuzzer entry point */
+void TestBrightnessOffset(BrightnessCalculationManager& manager, const uint8_t* data)
+{
+    float posBrightness = *reinterpret_cast<const float*>(data);
+    float lux = *reinterpret_cast<const float*>(data + sizeof(float));
+    manager.UpdateBrightnessOffset(posBrightness, lux);
+    manager.UpdateBrightnessOffset(0.0f, lux);
+    manager.UpdateBrightnessOffset(static_cast<float>(BRIGHTNESS_MAX), lux);
+    manager.UpdateBrightnessOffset(posBrightness, 0.0f);
+    manager.UpdateBrightnessOffset(posBrightness, LUX_MAX);
+}
+
+void TestDisplayAndSensorId(BrightnessCalculationManager& manager, const uint8_t* data)
+{
+    int32_t displayMode = *reinterpret_cast<const int32_t*>(data);
+    manager.GetDisplayIdWithDisplayMode(displayMode);
+    manager.GetSensorIdWithDisplayMode(displayMode);
+    manager.GetDisplayIdWithDisplayMode(0);
+    manager.GetDisplayIdWithDisplayMode(1);
+    manager.GetDisplayIdWithDisplayMode(-1);
+    manager.GetSensorIdWithDisplayMode(0);
+    manager.GetSensorIdWithDisplayMode(1);
+    manager.GetSensorIdWithDisplayMode(-1);
+}
+
+void TestFoldStatus(BrightnessCalculationManager& manager, const uint8_t* data)
+{
+    int32_t foldStatus = *reinterpret_cast<const int32_t*>(data);
+    manager.GetDisplayIdWithFoldstatus(foldStatus);
+    manager.GetSensorIdWithFoldstatus(foldStatus);
+    manager.GetDisplayIdWithFoldstatus(FOLD_STATUS_UNKNOWN);
+    manager.GetDisplayIdWithFoldstatus(FOLD_STATUS_EXPAND);
+    manager.GetDisplayIdWithFoldstatus(FOLD_STATUS_FOLDED);
+    manager.GetDisplayIdWithFoldstatus(FOLD_STATUS_HALF_FOLD);
+    manager.GetSensorIdWithFoldstatus(FOLD_STATUS_UNKNOWN);
+    manager.GetSensorIdWithFoldstatus(FOLD_STATUS_EXPAND);
+    manager.GetSensorIdWithFoldstatus(FOLD_STATUS_FOLDED);
+    manager.GetSensorIdWithFoldstatus(FOLD_STATUS_HALF_FOLD);
+}
+
+void TestModeLoop(BrightnessCalculationManager& manager, const uint8_t* data, size_t size)
+{
+    for (size_t i = 0; i < size && i < LOOP_COUNT; i++) {
+        manager.SetGameModeEnable((data[i] % SIZE_TWO) == 0);
+        manager.SetCameraModeEnable((data[i] % SIZE_THREE) == 0);
+        if (i % LOOP_STEP == 0 && i + sizeof(float) < size) {
+            manager.GetInterpolatedValue(*reinterpret_cast<const float*>(data + i));
+        }
+    }
+}
+}
+
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
 {
-    /* Run your code on data */
     if (data == nullptr || size < sizeof(float)) {
         return 0;
     }
@@ -50,15 +108,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     BrightnessCalculationManager manager;
     manager.InitParameters();
 
-    if (size >= sizeof(float)) {
-        float luxValue = *reinterpret_cast<const float*>(data);
-        manager.GetInterpolatedValue(luxValue);
-        manager.GetInterpolatedValue(0.0f);
-        manager.GetInterpolatedValue(LUX_LOW);
-        manager.GetInterpolatedValue(LUX_MEDIUM);
-        manager.GetInterpolatedValue(LUX_HIGH);
-        manager.GetInterpolatedValue(-LUX_LOW);
-    }
+    float luxValue = *reinterpret_cast<const float*>(data);
+    TestInterpolation(manager, luxValue);
 
     if (size >= sizeof(int32_t)) {
         int32_t userId = *reinterpret_cast<const int32_t*>(data);
@@ -68,14 +119,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
         manager.UpdateCurrentUserId(1);
     }
 
-    if (size >= sizeof(float) * MODE_DIVISOR_TWO) {
-        float posBrightness = *reinterpret_cast<const float*>(data);
-        float lux = *reinterpret_cast<const float*>(data + sizeof(float));
-        manager.UpdateBrightnessOffset(posBrightness, lux);
-        manager.UpdateBrightnessOffset(0.0f, lux);
-        manager.UpdateBrightnessOffset(static_cast<float>(BRIGHTNESS_MAX), lux);
-        manager.UpdateBrightnessOffset(posBrightness, 0.0f);
-        manager.UpdateBrightnessOffset(posBrightness, LUX_MAX);
+    if (size >= sizeof(float) * SIZE_TWO) {
+        TestBrightnessOffset(manager, data);
     }
 
     manager.SetGameModeEnable(true);
@@ -83,72 +128,21 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     manager.SetCameraModeEnable(true);
     manager.SetCameraModeEnable(false);
 
-    if (size >= sizeof(uint8_t)) {
-        bool gameEnable = (data[0] % MODE_DIVISOR_TWO) == 0;
-        bool cameraEnable = (data[0] % MODE_DIVISOR_THREE) == 0;
-        manager.SetGameModeEnable(gameEnable);
-        manager.SetCameraModeEnable(cameraEnable);
-    }
-
-    if (size >= sizeof(int32_t) * MODE_DIVISOR_THREE) {
+    if (size >= sizeof(int32_t) * SIZE_THREE) {
         int32_t isOffsetResetEnable = *reinterpret_cast<const int32_t*>(data);
         int32_t minOffset = *reinterpret_cast<const int32_t*>(data + sizeof(int32_t));
-        int32_t maxOffset = *(reinterpret_cast<const int32_t*>(
-            data + sizeof(int32_t) * MODE_DIVISOR_TWO));
+        int32_t maxOffset = *reinterpret_cast<const int32_t*>(data + sizeof(int32_t) * SIZE_TWO);
         manager.ResetOffsetFromHumanFactor(isOffsetResetEnable != 0, minOffset, maxOffset);
         manager.ResetOffsetFromHumanFactor(true, 0, BRIGHTNESS_MAX);
         manager.ResetOffsetFromHumanFactor(false, 0, BRIGHTNESS_MAX);
     }
 
     if (size >= sizeof(int32_t)) {
-        int32_t displayMode = *reinterpret_cast<const int32_t*>(data);
-        manager.GetDisplayIdWithDisplayMode(displayMode);
-        manager.GetSensorIdWithDisplayMode(displayMode);
-        manager.GetDisplayIdWithDisplayMode(0);
-        manager.GetDisplayIdWithDisplayMode(1);
-        manager.GetDisplayIdWithDisplayMode(-1);
-        manager.GetSensorIdWithDisplayMode(0);
-        manager.GetSensorIdWithDisplayMode(1);
-        manager.GetSensorIdWithDisplayMode(-1);
+        TestDisplayAndSensorId(manager, data);
+        TestFoldStatus(manager, data);
     }
 
-    if (size >= sizeof(int32_t)) {
-        int32_t foldStatus = *reinterpret_cast<const int32_t*>(data);
-        manager.GetDisplayIdWithFoldstatus(foldStatus);
-        manager.GetSensorIdWithFoldstatus(foldStatus);
-        manager.GetDisplayIdWithFoldstatus(FOLD_STATUS_UNKNOWN);
-        manager.GetDisplayIdWithFoldstatus(FOLD_STATUS_EXPAND);
-        manager.GetDisplayIdWithFoldstatus(FOLD_STATUS_FOLDED);
-        manager.GetDisplayIdWithFoldstatus(FOLD_STATUS_HALF_FOLD);
-        manager.GetSensorIdWithFoldstatus(FOLD_STATUS_UNKNOWN);
-        manager.GetSensorIdWithFoldstatus(FOLD_STATUS_EXPAND);
-        manager.GetSensorIdWithFoldstatus(FOLD_STATUS_FOLDED);
-        manager.GetSensorIdWithFoldstatus(FOLD_STATUS_HALF_FOLD);
-    }
-
-    for (size_t i = 0; i < size && i < LOOP_COUNT; i++) {
-        bool gameEnable = (data[i] % MODE_DIVISOR_TWO) == 0;
-        bool cameraEnable = (data[i] % MODE_DIVISOR_THREE) == 0;
-        manager.SetGameModeEnable(gameEnable);
-        manager.SetCameraModeEnable(cameraEnable);
-        if (i % LOOP_STEP == 0 && i + sizeof(float) < size) {
-            float lux = *reinterpret_cast<const float*>(data + i);
-            manager.GetInterpolatedValue(lux);
-        }
-    }
-
-    if (size >= sizeof(float) * MODE_DIVISOR_THREE) {
-        float lux1 = *reinterpret_cast<const float*>(data);
-        float lux2 = *reinterpret_cast<const float*>(data + sizeof(float));
-        float brightness = *(reinterpret_cast<const float*>(
-            data + sizeof(float) * MODE_DIVISOR_TWO));
-        manager.UpdateBrightnessOffset(brightness, lux1);
-        manager.GetInterpolatedValue(lux2);
-        manager.UpdateBrightnessOffset(0.0f, 0.0f);
-        manager.GetInterpolatedValue(0.0f);
-        manager.UpdateBrightnessOffset(static_cast<float>(BRIGHTNESS_MAX), LUX_MAX);
-        manager.GetInterpolatedValue(LUX_MAX);
-    }
+    TestModeLoop(manager, data, size);
 
     return 0;
 }
