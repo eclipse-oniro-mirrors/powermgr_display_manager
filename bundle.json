@@ -88,7 +88,8 @@
         "//base/powermgr/display_manager/state_manager/test:systemtest",
         "//base/powermgr/display_manager/brightness_manager/test:brightness_manager_test",
         "//base/powermgr/display_manager/state_manager/frameworks/ets/taihe:display_manager_taihe_test",
-        "//base/powermgr/display_manager/test/fuzztest/lightluxmanagercoverage_fuzzer:fuzztest"
+        "//base/powermgr/display_manager/test/fuzztest/lightluxmanagercoverage_fuzzer:fuzztest",
+        "//base/powermgr/display_manager/test/fuzztest/calculationmanagercoverage_fuzzer:fuzztest"
       ]
     }
   }
