@@ -35,65 +35,42 @@ const int32_t LOOP_STEP_CLEAR = 10;
 const int32_t LOOP_STEP_MODE = 20;
 const int32_t LOOP_COUNT_MODE = 50;
 const int32_t MODE_COUNT = 3;
-const int32_t FLOAT_MULTIPLIER_TWO = 2;
-const int32_t FLOAT_MULTIPLIER_THREE = 3;
+const int32_t FLOAT_SIZE_TWO = 2;
+const int32_t FLOAT_SIZE_THREE = 3;
+
+BrightnessSceneMode g_modes[] = {
+    BrightnessSceneMode::MODE_DEFAULT,
+    BrightnessSceneMode::MODE_GAME,
+    BrightnessSceneMode::MODE_VIDEO
+};
+
+void TestBasicLuxOperations(LightLuxManager& manager, float luxValue)
+{
+    manager.SetLux(luxValue);
+    manager.GetLux();
+    manager.SetLux(0.0f);
+    manager.SetLux(LUX_NEGATIVE);
+    manager.SetLux(LUX_LOW);
+    manager.SetLux(LUX_MEDIUM);
+    manager.SetLux(LUX_HIGH);
+    manager.SetLux(LUX_MAX);
+    manager.GetFilteredLux();
+    manager.GetSmoothedLux();
+    manager.UpdateSmoothedLux(luxValue);
+    manager.UpdateSmoothedLux(0.0f);
+    manager.UpdateSmoothedLux(LUX_NEGATIVE);
+    manager.UpdateSmoothedLux(LUX_MAX);
+    manager.IsNeedUpdateBrightness(luxValue);
+    manager.IsNeedUpdateBrightness(0.0f);
+    manager.IsNeedUpdateBrightness(LUX_NEGATIVE);
+    manager.IsNeedUpdateBrightness(LUX_LOW);
+    manager.IsNeedUpdateBrightness(LUX_MEDIUM);
 }
 
-/* Fuzzer entry point */
-extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
+void TestNoiseLoop(LightLuxManager& manager, const uint8_t* data, size_t size)
 {
-    /* Run your code on data */
-    if (data == nullptr || size < sizeof(float)) {
-        return 0;
-    }
-
-    LightLuxManager manager;
-    manager.InitParameters();
-
-    BrightnessSceneMode modes[] = {
-        BrightnessSceneMode::MODE_DEFAULT,
-        BrightnessSceneMode::MODE_GAME,
-        BrightnessSceneMode::MODE_VIDEO
-    };
-
-    for (size_t i = 0; i < size && i < MODE_COUNT; i++) {
-        BrightnessSceneMode mode = modes[i % MODE_COUNT];
-        manager.SetSceneMode(mode);
-    }
-
-    if (size >= sizeof(float)) {
-        float luxValue = *reinterpret_cast<const float*>(data);
-        manager.SetLux(luxValue);
-        manager.GetLux();
-        manager.SetLux(0.0f);
-        manager.SetLux(LUX_NEGATIVE);
-        manager.SetLux(LUX_LOW);
-        manager.SetLux(LUX_MEDIUM);
-        manager.SetLux(LUX_HIGH);
-        manager.SetLux(LUX_MAX);
-        manager.GetFilteredLux();
-        manager.GetSmoothedLux();
-        manager.UpdateSmoothedLux(luxValue);
-        manager.UpdateSmoothedLux(0.0f);
-        manager.UpdateSmoothedLux(LUX_NEGATIVE);
-        manager.UpdateSmoothedLux(LUX_MAX);
-    }
-
-    if (size >= sizeof(float)) {
-        float luxValue = *reinterpret_cast<const float*>(data);
-        manager.IsNeedUpdateBrightness(luxValue);
-        manager.IsNeedUpdateBrightness(0.0f);
-        manager.IsNeedUpdateBrightness(LUX_NEGATIVE);
-        manager.IsNeedUpdateBrightness(LUX_LOW);
-        manager.IsNeedUpdateBrightness(LUX_MEDIUM);
-    }
-
-    manager.GetIsFirstLux();
-    manager.ClearLuxData();
-
     for (size_t i = 0; i < size && i < LOOP_COUNT; i++) {
-        float noiseLux = static_cast<float>(data[i]) +
-            (static_cast<float>(i) * NOISE_FACTOR);
+        float noiseLux = static_cast<float>(data[i]) + (static_cast<float>(i) * NOISE_FACTOR);
         manager.SetLux(noiseLux);
         manager.UpdateSmoothedLux(noiseLux);
         manager.IsNeedUpdateBrightness(noiseLux);
@@ -101,26 +78,67 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
             manager.ClearLuxData();
         }
         if (i % LOOP_STEP_MODE == 0) {
-            BrightnessSceneMode mode = modes[i % MODE_COUNT];
-            manager.SetSceneMode(mode);
+            manager.SetSceneMode(g_modes[i % MODE_COUNT]);
         }
     }
+}
 
-    if (size >= sizeof(float) * FLOAT_MULTIPLIER_TWO) {
-        float lux1 = *reinterpret_cast<const float*>(data);
-        float lux2 = *reinterpret_cast<const float*>(data + sizeof(float));
-        manager.SetLux(lux1);
-        manager.UpdateSmoothedLux(lux1);
-        manager.IsNeedUpdateBrightness(lux1);
-        manager.SetLux(lux2);
-        manager.UpdateSmoothedLux(lux2);
-        manager.IsNeedUpdateBrightness(lux2);
-        manager.SetLux(-lux1);
-        manager.UpdateSmoothedLux(-lux1);
-        manager.SetLux(0.0f);
-        manager.UpdateSmoothedLux(0.0f);
-        manager.SetLux(lux1);
-        manager.UpdateSmoothedLux(lux1);
+void TestDualLuxValues(LightLuxManager& manager, const uint8_t* data)
+{
+    float lux1 = *reinterpret_cast<const float*>(data);
+    float lux2 = *reinterpret_cast<const float*>(data + sizeof(float));
+    manager.SetLux(lux1);
+    manager.UpdateSmoothedLux(lux1);
+    manager.IsNeedUpdateBrightness(lux1);
+    manager.SetLux(lux2);
+    manager.UpdateSmoothedLux(lux2);
+    manager.IsNeedUpdateBrightness(lux2);
+    manager.SetLux(-lux1);
+    manager.UpdateSmoothedLux(-lux1);
+    manager.SetLux(0.0f);
+    manager.UpdateSmoothedLux(0.0f);
+}
+
+void TestModeLoop(LightLuxManager& manager, const uint8_t* data, size_t size)
+{
+    for (size_t i = 0; i < size && i < LOOP_COUNT_MODE; i++) {
+        manager.SetSceneMode(g_modes[i % MODE_COUNT]);
+        if (i + sizeof(float) < size) {
+            float lux = *reinterpret_cast<const float*>(data + i);
+            manager.SetLux(lux);
+            manager.UpdateSmoothedLux(lux);
+            manager.IsNeedUpdateBrightness(lux);
+            manager.SetLux(manager.GetFilteredLux());
+            manager.UpdateSmoothedLux(manager.GetSmoothedLux());
+            manager.IsNeedUpdateBrightness(manager.GetLux());
+        }
+    }
+}
+}
+
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
+{
+    if (data == nullptr || size < sizeof(float)) {
+        return 0;
+    }
+
+    LightLuxManager manager;
+    manager.InitParameters();
+
+    for (size_t i = 0; i < size && i < MODE_COUNT; i++) {
+        manager.SetSceneMode(g_modes[i % MODE_COUNT]);
+    }
+
+    float luxValue = *reinterpret_cast<const float*>(data);
+    TestBasicLuxOperations(manager, luxValue);
+
+    manager.GetIsFirstLux();
+    manager.ClearLuxData();
+
+    TestNoiseLoop(manager, data, size);
+
+    if (size >= sizeof(float) * FLOAT_SIZE_TWO) {
+        TestDualLuxValues(manager, data);
     }
 
     manager.GetLux();
@@ -128,22 +146,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     manager.GetSmoothedLux();
     manager.GetIsFirstLux();
 
-    for (size_t i = 0; i < size && i < LOOP_COUNT_MODE; i++) {
-        BrightnessSceneMode mode = modes[i % MODE_COUNT];
-        manager.SetSceneMode(mode);
-        if (i + sizeof(float) < size) {
-            float lux = *reinterpret_cast<const float*>(data + i);
-            manager.SetLux(lux);
-            manager.UpdateSmoothedLux(lux);
-            manager.IsNeedUpdateBrightness(lux);
-            float currentLux = manager.GetLux();
-            float filteredLux = manager.GetFilteredLux();
-            float smoothedLux = manager.GetSmoothedLux();
-            manager.SetLux(filteredLux);
-            manager.UpdateSmoothedLux(smoothedLux);
-            manager.IsNeedUpdateBrightness(currentLux);
-        }
-    }
+    TestModeLoop(manager, data, size);
 
     manager.ClearLuxData();
     manager.SetLux(LUX_MEDIUM);
@@ -152,11 +155,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     manager.ClearLuxData();
     manager.InitParameters();
 
-    if (size >= sizeof(float) * FLOAT_MULTIPLIER_THREE) {
+    if (size >= sizeof(float) * FLOAT_SIZE_THREE) {
         float lux1 = *reinterpret_cast<const float*>(data);
         float lux2 = *reinterpret_cast<const float*>(data + sizeof(float));
-        float lux3 = *(reinterpret_cast<const float*>(
-            data + sizeof(float) * FLOAT_MULTIPLIER_TWO));
+        float lux3 = *reinterpret_cast<const float*>(data + sizeof(float) * FLOAT_SIZE_TWO);
         manager.SetLux(lux1);
         manager.SetLux(lux2);
         manager.SetLux(lux3);
