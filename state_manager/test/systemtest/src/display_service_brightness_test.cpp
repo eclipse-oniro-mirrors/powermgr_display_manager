@@ -135,7 +135,7 @@ HWTEST_F(DisplayPowerServiceBrightnessTest, DisplayPowerServiceBrightnessTest002
     EXPECT_TRUE(g_service != nullptr);
     bool ret = false;
     int32_t errCode = 0;
-    uint32_t result = g_service->SetMaxBrightness(MAX_BRIGHTNESS_SET, TEST_MODE, ret, errCode);
+    uint32_t result = g_service->SetMaxBrightness(1.0, TEST_MODE, ret, errCode);
     uint32_t maxBrightness = 0;
     g_service->GetMaxBrightness(maxBrightness);
     EXPECT_TRUE(ret);
@@ -376,9 +376,7 @@ HWTEST_F(DisplayPowerServiceBrightnessTest, DisplayPowerServiceBrightnessTest016
     usleep(sleepTime);
     uint32_t brightnessTemp = BRIGHTNESS_OFF;
     g_service->GetBrightness(DISPLAY_MAIN_ID, brightnessTemp);
-    bool enable = g_service->GetSettingAutoBrightness();
     g_service->SetBootCompletedBrightness();
-    g_service->SetBootCompletedAutoBrightness();
     g_service->RegisterSettingObservers();
     uint32_t brightness = BRIGHTNESS_OFF;
     g_service->GetBrightness(DISPLAY_MAIN_ID, brightness);

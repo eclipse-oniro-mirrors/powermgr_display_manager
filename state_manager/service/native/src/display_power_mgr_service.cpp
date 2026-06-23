@@ -55,6 +55,15 @@ const uint32_t TEST_MODE = 1;
 const uint32_t NORMAL_MODE = 2;
 const uint32_t BOOTED_COMPLETE_DELAY_TIME = 2000;
 const int32_t ERR_OK = 0;
+
+#define CHECK_PARAM_WITH_RET(value, lower, upper, ret) \
+    RETURN_IF_WITH_RET(IS_OUT_RANGE(value, lower, upper), ret)
+#define CHECK_PARAM_DURATION(value) \
+    RETURN_IF_WITH_RET(IS_OUT_RANGE(value, 0, 60 * 1000), false)
+}
+namespace {
+const uint32_t ID_AUTO_SWITCH_CALLBACK = 0;
+const uint32_t ID_AUTO_SWITCH_UPDATE = 1;
 }
 
 const uint32_t DisplayPowerMgrService::BRIGHTNESS_MIN = DisplayParamHelper::GetMinBrightness();
@@ -115,6 +124,7 @@ void DisplayPowerMgrService::Reset()
     DISPLAY_HILOGI(FEAT_BRIGHTNESS, "reset begin");
     if (queue_) {
         queue_.reset();
+        std::lock_guard<ffrt::mutex> lock(screenOffDelayTaskMutex_);
         g_screenOffDelayTaskHandle = nullptr;
         DISPLAY_HILOGI(FEAT_BRIGHTNESS, "destruct display_power_queue");
     }
@@ -124,85 +134,76 @@ void DisplayPowerMgrService::Reset()
 void DisplayPowerMgrService::HandleBootBrightness()
 {
     BrightnessManager::Get().Init(BRIGHTNESS_MAX, BRIGHTNESS_MIN);
-    std::call_once(initFlag_, [] {
+    std::call_once(initFlag_, [this] {
         SetBootCompletedBrightness();
-        SetBootCompletedAutoBrightness();
+        FFRTTask task = []() {
+            if (auto pms = DelayedSpSingleton<DisplayPowerMgrService>::GetInstance(); pms != nullptr) {
+                bool enable = DisplaySettingHelper::GetSettingAutoBrightness();
+                DISPLAY_HILOGI(FEAT_BRIGHTNESS, "SetBootCompletedAutoBrightness enable=%{public}d", enable);
+                pms->AutoAdjustBrightnessInner(enable, false);
+            }
+        };
+        autoBrightnessQueue_.SetTimer(ID_AUTO_SWITCH_CALLBACK, task);
     });
     RegisterSettingObservers();
 }
 
 void DisplayPowerMgrService::SetBootCompletedBrightness()
 {
-    uint32_t mainDisplayId = 0;
-    DelayedSpSingleton<DisplayPowerMgrService>::GetInstance()->GetMainDisplayId(mainDisplayId);
-    uint32_t brightness = BRIGHTNESS_OFF;
-    DelayedSpSingleton<DisplayPowerMgrService>::GetInstance()->GetBrightness(mainDisplayId, brightness);
+    uint32_t mainDisplayId = GetMainDisplayIdInner();
+    uint32_t brightness = GetBrightnessInner(mainDisplayId);
     uint32_t currentDisplayId = BrightnessManager::Get().GetCurrentDisplayId(mainDisplayId);
-    int32_t state = static_cast<int32_t>(DisplayState::DISPLAY_UNKNOWN);
-    DelayedSpSingleton<DisplayPowerMgrService>::GetInstance()->GetDisplayState(mainDisplayId, state);
+    auto state = GetDisplayStateInner(mainDisplayId);
     BrightnessManager::Get().SetDisplayId(currentDisplayId);
-    BrightnessManager::Get().SetDisplayState(currentDisplayId, static_cast<DisplayState>(state), 0);
-    bool result = false;
-    int32_t errCode = 0;
-    DelayedSpSingleton<DisplayPowerMgrService>::GetInstance()->SetBrightness(brightness, mainDisplayId, false,
-        result, errCode);
+    BrightnessManager::Get().SetDisplayState(currentDisplayId, state, 0);
+    SetBrightnessInner(brightness, mainDisplayId, false);
     DISPLAY_HILOGI(FEAT_BRIGHTNESS, "SetBootCompletedBrightness currentDisplayId=%{public}d", currentDisplayId);
-}
-
-void DisplayPowerMgrService::SetBootCompletedAutoBrightness()
-{
-    bool enable = GetSettingAutoBrightness();
-    DISPLAY_HILOGI(FEAT_BRIGHTNESS, "SetBootCompletedAutoBrightness enable=%{public}d", enable);
-    bool result = false;
-    DelayedSpSingleton<DisplayPowerMgrService>::GetInstance()->AutoAdjustBrightness(enable, result);
-    BrightnessManager::Get().AutoAdjustBrightness(enable);
 }
 
 void DisplayPowerMgrService::RegisterSettingObservers()
 {
-    uint32_t mainDisplayId = 0;
-    DelayedSpSingleton<DisplayPowerMgrService>::GetInstance()->GetMainDisplayId(mainDisplayId);
-    auto controllerMap = DelayedSpSingleton<DisplayPowerMgrService>::GetInstance()->controllerMap_;
-    auto iter = controllerMap.find(mainDisplayId);
-    if (iter != controllerMap.end()) {
+    uint32_t mainDisplayId = GetMainDisplayIdInner();
+    auto iter = controllerMap_.find(mainDisplayId);
+    if (iter != controllerMap_.end()) {
         iter->second->RegisterSettingBrightnessObserver();
     }
-    RegisterSettingAutoBrightnessObserver();
+    // The callback may be fired immediately when the observer is registered
+    DisplaySettingHelper::RegisterSettingAutoBrightnessObserver([](const std::string& key) {
+        auto pms = DelayedSpSingleton<DisplayPowerMgrService>::GetInstance();
+        if (pms == nullptr) {
+            return;
+        }
+        FFRTTask task = []() {
+            if (auto pms = DelayedSpSingleton<DisplayPowerMgrService>::GetInstance(); pms != nullptr) {
+                pms->AutoBrightnessSettingUpdateFunc();
+            }
+        };
+        pms->autoBrightnessQueue_.SetTimer(ID_AUTO_SWITCH_CALLBACK, task);
+    });
 }
 
 void DisplayPowerMgrService::UnregisterSettingObservers()
 {
-    uint32_t mainDisplayId = 0;
-    DelayedSpSingleton<DisplayPowerMgrService>::GetInstance()->GetMainDisplayId(mainDisplayId);
-    auto controllerMap = DelayedSpSingleton<DisplayPowerMgrService>::GetInstance()->controllerMap_;
-    auto iter = controllerMap.find(mainDisplayId);
-    if (iter != controllerMap.end()) {
+    uint32_t mainDisplayId = GetMainDisplayIdInner();
+    auto iter = controllerMap_.find(mainDisplayId);
+    if (iter != controllerMap_.end()) {
         iter->second->UnregisterSettingBrightnessObserver();
     }
-    UnregisterSettingAutoBrightnessObserver();
+    DisplaySettingHelper::UnregisterSettingAutoBrightnessObserver();
 }
 
-void DisplayPowerMgrService::RegisterSettingAutoBrightnessObserver()
+void DisplayPowerMgrService::AutoBrightnessSettingUpdateFunc()
 {
-    SettingObserver::UpdateFunc updateFunc = [&](const std::string& key) { AutoBrightnessSettingUpdateFunc(key); };
-    DisplaySettingHelper::RegisterSettingAutoBrightnessObserver(updateFunc);
-}
-
-void DisplayPowerMgrService::AutoBrightnessSettingUpdateFunc(const std::string& key)
-{
-    bool isSettingEnable = GetSettingAutoBrightness(key);
-    bool isSystemEnable = false;
-    DelayedSpSingleton<DisplayPowerMgrService>::GetInstance()->IsAutoAdjustBrightness(isSystemEnable);
+    bool isSettingEnable = DisplaySettingHelper::GetSettingAutoBrightness();
+    bool isSystemEnable = IsAutoAdjustBrightnessInner();
     if (isSettingEnable == isSystemEnable) {
         DISPLAY_HILOGI(FEAT_BRIGHTNESS, "no need change autoAdjustSwitch");
         return;
     }
     DISPLAY_HILOGI(FEAT_BRIGHTNESS, "AutoBrightnessSettingUpdateFunc isSettingEnable=%{public}d", isSettingEnable);
-    BrightnessManager::Get().AutoAdjustBrightness(isSettingEnable);
-    bool result = false;
-    DelayedSpSingleton<DisplayPowerMgrService>::GetInstance()->AutoAdjustBrightness(isSettingEnable, result);
+    AutoAdjustBrightnessInner(isSettingEnable, false);
     if (!isSettingEnable) {
-        DelayedSpSingleton<DisplayPowerMgrService>::GetInstance()->ClearOffset();
+        ClearOffset();
     }
 }
 
@@ -215,14 +216,22 @@ bool DisplayPowerMgrService::SetScreenOnBrightnessInner()
     return true;
 }
 
+bool DisplayPowerMgrService::IsScreenOnStrengthenInner()
+{
+    bool isScreenOn = false;
+    for (auto& iter: controllerMap_) {
+        DisplayState state = iter.second->UpdateCachedState();
+        if (state == DisplayState::DISPLAY_ON) {
+            isScreenOn = true;
+        }
+    }
+    DISPLAY_HILOGI(COMP_SVC, "[UL_POWER] IsScreenOnStrengthen %{public}d", isScreenOn);
+    return isScreenOn;
+}
+
 void DisplayPowerMgrService::ClearOffset()
 {
     BrightnessManager::Get().ClearOffset();
-}
-
-bool DisplayPowerMgrService::GetSettingAutoBrightness(const std::string& key)
-{
-    return DisplaySettingHelper::GetSettingAutoBrightness(key);
 }
 
 void DisplayPowerMgrService::ScreenOffDelay(uint32_t id, DisplayState state, uint32_t reason)
@@ -234,11 +243,6 @@ void DisplayPowerMgrService::ScreenOffDelay(uint32_t id, DisplayState state, uin
         return;
     }
     iterator->second->UpdateState(state, reason);
-}
-
-void DisplayPowerMgrService::UnregisterSettingAutoBrightnessObserver()
-{
-    DisplaySettingHelper::UnregisterSettingAutoBrightnessObserver();
 }
 
 bool DisplayPowerMgrService::SetDisplayStateInner(uint32_t id, DisplayState state, uint32_t reason)
@@ -275,12 +279,14 @@ bool DisplayPowerMgrService::SetDisplayStateInner(uint32_t id, DisplayState stat
         displayState_ = state;
         displayReason_ = reason;
         FFRTTask task = [this]() { ScreenOffDelay(displayId_, displayState_, displayReason_); };
+        std::lock_guard<ffrt::mutex> lock(screenOffDelayTaskMutex_);
         g_screenOffDelayTaskHandle = FFRTUtils::SubmitDelayTask(task, displayOffDelayMs_, queue_);
         iterator->second->SetDelayOffState();
         return true;
     } else if (state == DisplayState::DISPLAY_ON) {
         if (isDisplayDelayOff_) {
             DISPLAY_HILOGI(COMP_SVC, "need remove delay task");
+            std::lock_guard<ffrt::mutex> lock(screenOffDelayTaskMutex_);
             FFRTUtils::CancelTask(g_screenOffDelayTaskHandle, queue_);
             isDisplayDelayOff_ = false;
             iterator->second->SetOnState();
@@ -350,6 +356,7 @@ bool DisplayPowerMgrService::DiscountBrightnessInner(double discount, uint32_t d
     if (!Permission::IsSystem()) {
         return false;
     }
+    CHECK_PARAM_WITH_RET(discount, 0.0, 1.0, false);
     auto iter = controllerMap_.find(displayId);
     if (iter == controllerMap_.end()) {
         return false;
@@ -364,6 +371,7 @@ bool DisplayPowerMgrService::OverrideBrightnessInner(uint32_t brightness, uint32
     }
     DISPLAY_HILOGI(COMP_SVC, "OverrideBrightness displayId=%{public}u, value=%{public}u, duration=%{public}d",
         displayId, brightness, duration);
+    CHECK_PARAM_DURATION(duration);
     auto iter = controllerMap_.find(displayId);
     if (iter == controllerMap_.end()) {
         return false;
@@ -394,6 +402,7 @@ bool DisplayPowerMgrService::RestoreBrightnessInner(uint32_t displayId, uint32_t
     }
     DISPLAY_HILOGI(COMP_SVC, "RestoreBrightness displayId=%{public}u, duration=%{public}d",
         displayId, duration);
+    CHECK_PARAM_DURATION(duration);
     auto iter = controllerMap_.find(displayId);
     if (iter == controllerMap_.end()) {
         return false;
@@ -437,6 +446,7 @@ bool DisplayPowerMgrService::AdjustBrightnessInner(uint32_t id, int32_t value, u
     }
     DISPLAY_HILOGI(FEAT_BRIGHTNESS, "AdjustBrightness %{public}d, %{public}d, %{public}d",
                    id, value, duration);
+    CHECK_PARAM_DURATION(duration);
     auto iterator = controllerMap_.find(id);
     if (iterator == controllerMap_.end()) {
         return false;
@@ -458,13 +468,30 @@ bool DisplayPowerMgrService::IsAutoAdjustBrightnessInner()
     return BrightnessManager::Get().IsAutoAdjustBrightness();
 }
 
-bool DisplayPowerMgrService::AutoAdjustBrightnessInner(bool enable)
+bool DisplayPowerMgrService::AutoAdjustBrightnessInner(bool enable, bool updateSetting)
 {
     if (!Permission::IsSystem()) {
         return false;
     }
-    DISPLAY_HILOGD(FEAT_BRIGHTNESS, "AutoAdjustBrightness start");
-    return BrightnessManager::Get().AutoAdjustBrightness(enable);
+    // Use mutex to synchronize BrightnessManager::AutoAdjustBrightness + autoBrightnessQueue_ operations,
+    // ensuring atomic brightness adjustment and avoiding data races across threads.
+    std::lock_guard lock(autoBrightnessMutex_);
+    DISPLAY_HILOGD(FEAT_BRIGHTNESS, "AutoAdjustBrightness start, enable: %{public}d", enable);
+    auto ret = BrightnessManager::Get().AutoAdjustBrightness(enable);
+    if (!ret || !updateSetting) {
+        return ret;
+    }
+    autoBrightnessQueue_.CancelAllTimer();
+    FFRTTask task = [enable]() {
+        if (DisplaySettingHelper::GetSettingAutoBrightness() != enable) {
+            DisplaySettingHelper::SetSettingAutoBrightness(enable);
+            DISPLAY_HILOGI(FEAT_BRIGHTNESS, "AutoAdjustBrightness write setting: %{public}d", enable);
+        } else {
+            DISPLAY_HILOGI(FEAT_BRIGHTNESS, "AutoAdjustBrightness skip write same setting: %{public}d", enable);
+        }
+    };
+    autoBrightnessQueue_.SetTimer(ID_AUTO_SWITCH_UPDATE, task);
+    return ret;
 }
 
 bool DisplayPowerMgrService::RegisterCallbackInner(sptr<IDisplayPowerCallback> callback)
@@ -706,6 +733,7 @@ bool DisplayPowerMgrService::SetMaxBrightnessInner(double value, uint32_t mode)
         DISPLAY_HILOGE(COMP_SVC, "SetMaxBrightness Permission Error!");
         return false;
     }
+    CHECK_PARAM_WITH_RET(value, 0.0, 1.0, false);
     if (mode == TEST_MODE) {
         isInTestMode_ = true;
         DISPLAY_HILOGI(COMP_SVC, "SetMaxBrightness enter TestMode");
@@ -737,6 +765,7 @@ bool DisplayPowerMgrService::SetMaxBrightnessNitInner(uint32_t maxNit, uint32_t 
         DISPLAY_HILOGE(COMP_SVC, "SetMaxBrightness Permission Error!");
         return false;
     }
+    CHECK_PARAM_WITH_RET(maxNit, 0, 100 * 1000, false);
     if (mode == TEST_MODE) {
         isInTestMode_ = true;
         DISPLAY_HILOGI(COMP_SVC, "SetMaxBrightness enter TestMode");
@@ -890,7 +919,7 @@ ErrCode DisplayPowerMgrService::OverrideDisplayOffDelay(uint32_t delayMs, bool& 
 
 ErrCode DisplayPowerMgrService::RestoreBrightness(uint32_t displayId, uint32_t duration, bool& result)
 {
-    DisplayXCollie displayXCollie("DisplayPowerMgrService::GetBrightness");
+    DisplayXCollie displayXCollie("DisplayPowerMgrService::RestoreBrightness");
     result = RestoreBrightnessInner(displayId, duration);
     return ERR_OK;
 }
@@ -933,7 +962,7 @@ ErrCode DisplayPowerMgrService::AdjustBrightness(uint32_t id, int32_t value, uin
 ErrCode DisplayPowerMgrService::AutoAdjustBrightness(bool enable, bool& result)
 {
     DisplayXCollie displayXCollie("DisplayPowerMgrService::AutoAdjustBrightness");
-    result = AutoAdjustBrightnessInner(enable);
+    result = AutoAdjustBrightnessInner(enable, true);
     return ERR_OK;
 }
 
@@ -1008,6 +1037,13 @@ ErrCode DisplayPowerMgrService::SetScreenOnBrightness(bool& result)
 {
     DisplayXCollie displayXCollie("DisplayPowerMgrService::SetScreenOnBrightness");
     result = SetScreenOnBrightnessInner();
+    return ERR_OK;
+}
+
+ErrCode DisplayPowerMgrService::IsScreenOnStrengthen(bool& result)
+{
+    DisplayXCollie displayXCollie("DisplayPowerMgrService::IsScreenOnStrengthen");
+    result = IsScreenOnStrengthenInner();
     return ERR_OK;
 }
 

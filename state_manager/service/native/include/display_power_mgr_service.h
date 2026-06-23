@@ -80,6 +80,7 @@ public:
     ErrCode SetLightBrightnessThreshold(const std::vector<int32_t>& threshold,
         const sptr<IDisplayBrightnessCallback>& callback, uint32_t& result) override;
     ErrCode SetScreenOnBrightness(bool& result) override;
+    ErrCode IsScreenOnStrengthen(bool& result) override;
     ErrCode NotifyScreenPowerStatus(uint32_t displayId, uint32_t displayPowerStatus, int32_t& result) override;
     ErrCode WaitDimmingDone() override;
     ErrCode SetScreenDisplayState(uint64_t screenId, uint32_t state, uint32_t reason) override;
@@ -104,9 +105,10 @@ private:
     uint32_t GetMaxBrightnessInner();
     uint32_t GetMinBrightnessInner();
     bool AdjustBrightnessInner(uint32_t id, int32_t value, uint32_t duration);
-    bool AutoAdjustBrightnessInner(bool enable);
+    bool AutoAdjustBrightnessInner(bool enable, bool updateSetting);
     bool IsAutoAdjustBrightnessInner();
     bool SetScreenOnBrightnessInner();
+    bool IsScreenOnStrengthenInner();
     bool RegisterCallbackInner(sptr<IDisplayPowerCallback> callback);
     bool BoostBrightnessInner(int32_t timeoutMs, uint32_t displayId);
     bool CancelBoostBrightnessInner(uint32_t displayId);
@@ -171,15 +173,11 @@ private:
 
     DisplayPowerMgrService();
     void DumpDisplayInfo(std::string& result);
-    static void RegisterBootCompletedCallback();
-    static void SetBootCompletedBrightness();
-    static void SetBootCompletedAutoBrightness();
-    static void RegisterSettingObservers();
-    static void UnregisterSettingObservers();
-    static void RegisterSettingAutoBrightnessObserver();
-    static void UnregisterSettingAutoBrightnessObserver();
-    static void AutoBrightnessSettingUpdateFunc(const std::string& key);
-    static bool GetSettingAutoBrightness(const std::string& key = SETTING_AUTO_ADJUST_BRIGHTNESS_KEY);
+    void RegisterBootCompletedCallback();
+    void SetBootCompletedBrightness();
+    void RegisterSettingObservers();
+    void UnregisterSettingObservers();
+    void AutoBrightnessSettingUpdateFunc();
     void ScreenOffDelay(uint32_t id, DisplayState state, uint32_t reason);
     bool IsSupportLightSensor();
     std::string GetCallerIdWithPid(const std::string& callerId);
@@ -198,8 +196,11 @@ private:
     DisplayState displayState_ {DisplayState::DISPLAY_UNKNOWN};
     uint32_t displayReason_ {0};
     std::shared_ptr<PowerMgr::FFRTQueue> queue_;
+    ffrt::mutex autoBrightnessMutex_;
+    PowerMgr::FFRTTimer autoBrightnessQueue_ {"auto_brightness_queue"};
     bool isInTestMode_ {false};
     std::once_flag initFlag_;
+    ffrt::mutex screenOffDelayTaskMutex_;
 };
 } // namespace DisplayPowerMgr
 } // namespace OHOS

@@ -58,10 +58,15 @@ uint32_t ScreenAction::GetDisplayId()
     return displayId_;
 }
 
-DisplayState ScreenAction::GetDisplayState()
+DisplayState ScreenAction::GetDisplayState(bool byId)
 {
     DisplayState state = DisplayState::DISPLAY_UNKNOWN;
-    Rosen::ScreenPowerState powerState = Rosen::ScreenManagerLite::GetInstance().GetScreenPower(displayId_);
+    Rosen::ScreenPowerState powerState = Rosen::ScreenPowerState::INVALID_STATE;
+    if (byId) {
+        powerState = Rosen::ScreenManagerLite::GetInstance().GetScreenPower(displayId_);
+    } else {
+        powerState = Rosen::ScreenManagerLite::GetInstance().GetScreenPower();
+    }
     DISPLAY_HILOGI(FEAT_STATE, "ScreenPowerState=%{public}d", static_cast<uint32_t>(powerState));
     switch (powerState) {
         case Rosen::ScreenPowerState::POWER_ON:
@@ -289,7 +294,8 @@ bool ScreenAction::SetBrightness(uint32_t value)
 {
     DISPLAY_HILOGI(FEAT_BRIGHTNESS, "SetBrightness displayId=%{public}u, brightness=%{public}u", displayId_, value);
     std::string identity = IPCSkeleton::ResetCallingIdentity();
-    bool isSucc = Rosen::DisplayManagerLite::GetInstance().SetScreenBrightness(displayId_, value);
+    Rosen::DmsScreenBrightnessData brightnessData(displayId_, value);
+    bool isSucc = Rosen::DisplayManagerLite::GetInstance().SetScreenBrightness(brightnessData);
     IPCSkeleton::SetCallingIdentity(identity);
     std::lock_guard lock(mutexBrightness_);
     brightness_ = isSucc ? value : brightness_;
