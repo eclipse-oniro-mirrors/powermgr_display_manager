@@ -13,10 +13,8 @@
  * limitations under the License.
  */
 
-#include <map>
 #include "ohos.brightness.proj.hpp"
 #include "taihe/runtime.hpp"
-#include "stdexcept"
 #include "display_power_mgr_client.h"
 #include "display_log.h"
 #include "display_mgr_errors.h"
@@ -29,12 +27,21 @@ namespace {
 const uint32_t MAX_BRIGHTNESS = DisplayPowerMgrClient::GetInstance().GetMaxBrightness();
 const uint32_t MIN_BRIGHTNESS = DisplayPowerMgrClient::GetInstance().GetMinBrightness();
 
-std::map<DisplayErrors, std::string> g_errorTable = {
-    {DisplayErrors::ERR_CONNECTION_FAIL,   "Failed to connect to the service."},
-    {DisplayErrors::ERR_PERMISSION_DENIED, "Permission is denied"             },
-    {DisplayErrors::ERR_SYSTEM_API_DENIED, "System permission is denied"      },
-    {DisplayErrors::ERR_PARAM_INVALID,     "Invalid input parameter."         }
-};
+const char* GetErrorMessage(DisplayErrors error)
+{
+    switch (error) {
+        case DisplayErrors::ERR_CONNECTION_FAIL:
+            return "Failed to connect to the service.";
+        case DisplayErrors::ERR_PERMISSION_DENIED:
+            return "Permission is denied";
+        case DisplayErrors::ERR_SYSTEM_API_DENIED:
+            return "System permission is denied";
+        case DisplayErrors::ERR_PARAM_INVALID:
+            return "Invalid input parameter.";
+        default:
+            return "Display manager service error.";
+    }
+}
 
 void SetValueContinuous(int32_t value, bool continuous)
 {
@@ -47,7 +54,7 @@ void SetValueContinuous(int32_t value, bool continuous)
         DISPLAY_HILOGW(FEAT_BRIGHTNESS, "Failed to set brightness: %{public}d", value);
         DisplayErrors error = DisplayPowerMgrClient::GetInstance().GetError();
         if (error != DisplayErrors::ERR_OK) {
-            taihe::set_business_error(static_cast<int32_t>(error), g_errorTable[error]);
+            taihe::set_business_error(static_cast<int32_t>(error), GetErrorMessage(error));
         }
     }
 }
