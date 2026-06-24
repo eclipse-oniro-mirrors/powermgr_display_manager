@@ -39,6 +39,7 @@
         "cJSON",
         "c_utils",
         "data_share",
+        "ets_frontend",
         "ets_runtime",
         "eventhandler",
         "ffrt",
