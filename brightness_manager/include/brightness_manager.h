@@ -16,6 +16,7 @@
 #ifndef BRIGHTNESS_MANAGER_H
 #define BRIGHTNESS_MANAGER_H
 
+#include <atomic>
 #include <shared_mutex>
 
 #include "brightness_service.h"
@@ -32,8 +33,10 @@ public:
 
     static BrightnessManager& Get();
 
+    void SetDataReady(bool ready = true);
     void Init(uint32_t defaultMax, uint32_t defaultMin);
     void DeInit();
+    void ProcessOnFirstBooted();
     bool GetFeatureSupport(BrightnessFeatureType feature, uint32_t screenId = 0);
     void SetDisplayState(uint32_t id, DisplayState state, uint32_t reason);
     DisplayState GetState(uint32_t screenId = 0);
@@ -77,7 +80,7 @@ private:
 
 #ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
     std::shared_ptr<BrightnessManagerExt> GetExt(uint32_t screenId = 0) const;
-    void CreateExt(const uint32_t screenId);
+    void CreateExt(const uint32_t screenId, bool isOnConnect = false);
     void RegisterScreenListener();
     void UnRegisterScreenListener();
 
@@ -98,6 +101,7 @@ private:
 #else
     BrightnessManagerExt mBrightnessManagerExt;
 #endif
+    std::atomic<bool> mDataReady {false};
 };
 } // namespace DisplayPowerMgr
 } // namespace OHOS

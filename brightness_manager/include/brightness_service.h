@@ -105,8 +105,9 @@ public:
     static void SetSettingAutoBrightness(bool enable);
     static bool GetSettingAutoBrightness(const std::string& key = SETTING_AUTO_ADJUST_BRIGHTNESS_KEY);
 
-    void Init(uint32_t defaultMax, uint32_t defaultMin);
+    void Init(uint32_t defaultMax, uint32_t defaultMin, uint32_t displayId = 0);
     void DeInit();
+    void ProcessOnFirstBooted();
     bool GetFeatureSupport(BrightnessFeatureType feature);
     void SetDisplayState(uint32_t id, DisplayState state);
     DisplayState GetDisplayState();

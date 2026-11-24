@@ -17,18 +17,9 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest-death-test.h>
 
-#ifdef DISPLAYMGR_GTEST
-#define private   public
-#define protected public
-#endif
-
 #include "display_log.h"
 #include "display_power_mgr_client.h"
-
-// Make private members accessible for testing
-#define private public
 #include "brightness_service.h"
-#undef private
 #include "light_lux_manager.h"
 
 using namespace testing;

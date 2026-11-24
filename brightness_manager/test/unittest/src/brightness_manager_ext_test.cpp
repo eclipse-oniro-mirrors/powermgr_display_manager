@@ -34,11 +34,7 @@ namespace {
     const uint32_t INIT_WAITING = 50 * 1000; // 50ms
 }
 
-#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
-BrightnessManagerExt g_BrightnessManagerExt(0);
-#else
 BrightnessManagerExt g_BrightnessManagerExt;
-#endif
 
 class BrightnessManagerExtTest : public Test {};
 
@@ -100,6 +96,9 @@ HWTEST_F(BrightnessManagerExtTest, NoInit001, TestSize.Level0)
 
     retBool = g_BrightnessManagerExt.SetMaxBrightnessNit(100);
     EXPECT_FALSE(retBool);
+
+    // Not initialized, ProcessOnFirstBooted should be a no-op
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
     DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.NoInit001 function end!");
 }
 
@@ -220,10 +219,67 @@ HWTEST_F(BrightnessManagerExtTest, MockInit003, TestSize.Level0)
     g_BrightnessManagerExt.SetForcedBrightness(0.5, 0, BrightnessValueType::RELATIVE_TO_CURRENT_RANGE);
     g_BrightnessManagerExt.SetSceneMode(SceneModeType::SCENE_MODE_BUSINESS, true);
     g_BrightnessManagerExt.SetSceneMode(SceneModeType::SCENE_MODE_CONSTANT, true);
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
     sptr<IDisplayBrightnessListener> listener = new DisplayBrightnessListenerStub();
     EXPECT_EQ(g_BrightnessManagerExt.RegisterDataChangeListener(listener, ChangeType::STABLE_LUX, "", ""), 0);
     EXPECT_EQ(g_BrightnessManagerExt.UnregisterDataChangeListener(ChangeType::STABLE_LUX, ""), 0);
     DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.MockInit003 function end!");
+}
+
+HWTEST_F(BrightnessManagerExtTest, ProcessOnFirstBootedDisabled001, TestSize.Level0)
+{
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedDisabled001 function start!");
+    MockInitBrightnessManagerExt(g_BrightnessManagerExt);
+    g_BrightnessManagerExt.CloseBrightnessExtLibrary();
+
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 0);
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedDisabled001 function end!");
+}
+
+HWTEST_F(BrightnessManagerExtTest, ProcessOnFirstBootedNullFunc001, TestSize.Level0)
+{
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedNullFunc001 function start!");
+    MockInitBrightnessManagerExt(g_BrightnessManagerExt);
+    g_BrightnessManagerExt.mProcessOnFirstBootedFunc = nullptr;
+
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 0);
+
+    // The once flag should not be consumed when the symbol is not ready.
+    g_BrightnessManagerExt.mProcessOnFirstBootedFunc = reinterpret_cast<void*>(ProcessOnFirstBooted);
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 1);
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedNullFunc001 function end!");
+}
+
+HWTEST_F(BrightnessManagerExtTest, ProcessOnFirstBootedOnlyOnce001, TestSize.Level0)
+{
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedOnlyOnce001 function start!");
+    MockInitBrightnessManagerExt(g_BrightnessManagerExt);
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 0);
+
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 1);
+
+    // ProcessOnFirstBooted only needs to handle once per ext lifetime.
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 1);
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedOnlyOnce001 function end!");
+}
+
+HWTEST_F(BrightnessManagerExtTest, ProcessOnFirstBootedResetByInit001, TestSize.Level0)
+{
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedResetByInit001 function start!");
+    MockInitBrightnessManagerExt(g_BrightnessManagerExt);
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 1);
+
+    // Re-init should make ProcessOnFirstBooted handle once again.
+    MockInitBrightnessManagerExt(g_BrightnessManagerExt);
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 1);
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedResetByInit001 function end!");
 }
 
 HWTEST_F(BrightnessManagerExtTest, NoInit002, TestSize.Level0)
