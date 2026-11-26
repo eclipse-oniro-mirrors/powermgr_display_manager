@@ -158,11 +158,11 @@ HWTEST_F(DisplayMockTest, DisplayMockTest_004, TestSize.Level0)
     EXPECT_NE(sptrDisplayProxy->AdjustBrightness(DISPLAY_ID, BRIGHTNESS_ADJUST_VALUE, BRIGHTNESS_DURATION, bRet),
         ERR_OK);
     EXPECT_FALSE(bRet);
-    EXPECT_NE(sptrDisplayProxy->AutoAdjustBrightness(true, bRet), ERR_OK);
+    EXPECT_NE(sptrDisplayProxy->AutoAdjustBrightness(true, DISPLAY_ID, bRet), ERR_OK);
     EXPECT_FALSE(bRet);
-    EXPECT_NE(sptrDisplayProxy->AutoAdjustBrightness(false, bRet), ERR_OK);
+    EXPECT_NE(sptrDisplayProxy->AutoAdjustBrightness(false, DISPLAY_ID, bRet), ERR_OK);
     EXPECT_FALSE(bRet);
-    EXPECT_NE(sptrDisplayProxy->IsAutoAdjustBrightness(bRet), ERR_OK);
+    EXPECT_NE(sptrDisplayProxy->IsAutoAdjustBrightness(DISPLAY_ID, bRet), ERR_OK);
     EXPECT_FALSE(bRet);
     EXPECT_NE(sptrDisplayProxy->BoostBrightness(TIMEOUT_MS, DISPLAY_ID, bRet), ERR_OK);
     EXPECT_FALSE(bRet);

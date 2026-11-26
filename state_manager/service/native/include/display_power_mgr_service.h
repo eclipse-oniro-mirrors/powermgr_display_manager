@@ -72,8 +72,8 @@ public:
     ErrCode GetMaxBrightness(uint32_t& maxBrightness) override;
     ErrCode GetMinBrightness(uint32_t& minBrightness) override;
     ErrCode AdjustBrightness(uint32_t id, int32_t value, uint32_t duration, bool& result) override;
-    ErrCode AutoAdjustBrightness(bool enable, bool& result) override;
-    ErrCode IsAutoAdjustBrightness(bool& result) override;
+    ErrCode AutoAdjustBrightness(bool enable, uint32_t displayId, bool& result) override;
+    ErrCode IsAutoAdjustBrightness(uint32_t displayId, bool& result) override;
     ErrCode RegisterCallback(const sptr<IDisplayPowerCallback>& callback, bool& result) override;
     ErrCode BoostBrightness(int32_t timeoutMs, uint32_t displayId, bool& result) override;
     ErrCode CancelBoostBrightness(uint32_t displayId, bool& result) override;
@@ -82,15 +82,15 @@ public:
     ErrCode RunJsonCommand(const std::string& request, std::string& result) override;
     ErrCode RegisterDataChangeListener(const sptr<IDisplayBrightnessListener>& listener,
         DisplayDataChangeListenerType listenerType, const std::string& callerId, const std::string& params,
-        int32_t& result) override;
+        uint32_t displayId, int32_t& result) override;
     ErrCode UnregisterDataChangeListener(DisplayDataChangeListenerType listenerType, const std::string& callerId,
-        int32_t& result) override;
+        uint32_t displayId, int32_t& result) override;
     ErrCode SetLightBrightnessThreshold(const std::vector<int32_t>& threshold,
         const sptr<IDisplayBrightnessCallback>& callback, uint32_t& result) override;
     ErrCode SetScreenOnBrightness(bool& result) override;
     ErrCode UpdateScreenPowerState(bool isScreenOn, bool& result) override;
     ErrCode NotifyScreenPowerStatus(uint32_t displayId, uint32_t displayPowerStatus, int32_t& result) override;
-    ErrCode WaitDimmingDone() override;
+    ErrCode WaitDimmingDone(uint32_t displayId) override;
     ErrCode GetFeatureSupport(BrightnessFeatureType feature, bool& result) override;
     ErrCode SetScreenDisplayState(uint64_t screenId, uint32_t state, uint32_t reason) override;
     ErrCode SetScreenPowerOffStrategy(uint32_t strategy, uint32_t reason,
@@ -135,8 +135,8 @@ private:
     uint32_t GetMaxBrightnessInner();
     uint32_t GetMinBrightnessInner();
     bool AdjustBrightnessInner(uint32_t id, int32_t value, uint32_t duration);
-    bool AutoAdjustBrightnessInner(bool enable, bool updateSetting);
-    bool IsAutoAdjustBrightnessInner();
+    bool AutoAdjustBrightnessInner(bool enable, bool updateSetting, uint32_t displayId = 0);
+    bool IsAutoAdjustBrightnessInner(uint32_t displayId = 0);
     bool SetScreenOnBrightnessInner();
     bool UpdateScreenPowerStateInner(bool isScreenOn);
     bool RegisterCallbackInner(sptr<IDisplayPowerCallback> callback);

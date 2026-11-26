@@ -1081,7 +1081,7 @@ HWTEST_F(DisplayPowerMgrBrightnessTest, NotifyBrightnessManagerScreenPowerStatus
  */
 HWTEST_F(DisplayPowerMgrBrightnessTest, DisplayPowerMgrRegisterDataChangeListener, TestSize.Level0)
 {
-    std::string cmd = R"({"domain":"brightness_wrapper","handler":"QueryInfo","params":{"argc":0}})";
+    std::string cmd = R"({"domain":"brightness_wrapper","handler":"QueryInfo","params":{"argc":0,"displayId":0}})";
     EXPECT_GT(DisplayPowerMgrClient::GetInstance().RunJsonCommand(cmd).length(), 0);
 
     std::string longStr(10000, 'a'); // more than 4096

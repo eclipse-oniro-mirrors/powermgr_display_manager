@@ -56,7 +56,7 @@ public:
     uint32_t GetDeviceBrightness(bool useHbm = false, uint32_t screenId = 0);
     void WaitDimmingDone(uint32_t screenId = 0) const;
     void ClearOffset(uint32_t screenId = 0);
-    std::string RunJsonCommand(const std::string& request, uint32_t screenId = 0);
+    std::string RunJsonCommand(const std::string& request);
     int32_t RegisterDataChangeListener(const sptr<IDisplayBrightnessListener>& listener,
         DisplayDataChangeListenerType listenerType, const std::string& callerId,
         const std::string& params, uint32_t screenId = 0);

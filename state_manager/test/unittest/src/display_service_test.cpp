@@ -787,9 +787,9 @@ HWTEST_F(DisplayServiceTest, DisplayServiceTest036, TestSize.Level1)
     g_isPermissionGranted = false;
     g_service->HandleBootBrightness();
     bool result = false;
-    g_service->AutoAdjustBrightness(true, result);
+    g_service->AutoAdjustBrightness(true, DISPLAY_ID, result);
     EXPECT_FALSE(result);
-    g_service->AutoAdjustBrightness(false, result);
+    g_service->AutoAdjustBrightness(false, DISPLAY_ID, result);
     EXPECT_FALSE(result);
     DISPLAY_HILOGI(LABEL_TEST, "DisplayServiceTest036 function end!");
 }
@@ -807,10 +807,10 @@ HWTEST_F(DisplayServiceTest, DisplayServiceTest037, TestSize.Level1)
     g_service->HandleBootBrightness();
 
     bool result = false;
-    g_service->AutoAdjustBrightness(true, result);
+    g_service->AutoAdjustBrightness(true, DISPLAY_ID, result);
     EXPECT_EQ(g_service->IsSupportLightSensor(), result);
     result = false;
-    g_service->AutoAdjustBrightness(false, result);
+    g_service->AutoAdjustBrightness(false, DISPLAY_ID, result);
     EXPECT_EQ(g_service->IsSupportLightSensor(), result);
 
     g_service->UnregisterSettingObservers();
@@ -1041,17 +1041,17 @@ HWTEST_F(DisplayServiceTest, DisplayServiceTest050, TestSize.Level1)
     // listenerType < DEFAULT
     auto listenerTypeNum = static_cast<int>(DisplayDataChangeListenerType::DEFAULT) - 1;
     auto listenerType = static_cast<DisplayDataChangeListenerType>(listenerTypeNum);
-    auto ret = g_service->RegisterDataChangeListener(nullptr, listenerType, "test", "", result);
+    auto ret = g_service->RegisterDataChangeListener(nullptr, listenerType, "test", "", DISPLAY_ID, result);
     EXPECT_EQ(ret, static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID));
-    ret = g_service->UnregisterDataChangeListener(listenerType, "test", result);
+    ret = g_service->UnregisterDataChangeListener(listenerType, "test", DISPLAY_ID, result);
     EXPECT_EQ(ret, static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID));
 
     // listenerType >= MAX
     listenerTypeNum = static_cast<int>(DisplayDataChangeListenerType::MAX) + 1;
     listenerType = static_cast<DisplayDataChangeListenerType>(listenerTypeNum);
-    ret = g_service->RegisterDataChangeListener(nullptr, listenerType, "test", "", result);
+    ret = g_service->RegisterDataChangeListener(nullptr, listenerType, "test", "", DISPLAY_ID, result);
     EXPECT_EQ(ret, static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID));
-    ret = g_service->UnregisterDataChangeListener(listenerType, "test", result);
+    ret = g_service->UnregisterDataChangeListener(listenerType, "test", DISPLAY_ID, result);
     EXPECT_EQ(ret, static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID));
     DISPLAY_HILOGI(LABEL_TEST, "DisplayServiceTest050 function end!");
 }

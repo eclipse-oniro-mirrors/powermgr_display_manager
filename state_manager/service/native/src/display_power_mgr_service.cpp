@@ -378,7 +378,7 @@ bool DisplayPowerMgrService::DiscountBrightnessInner(double discount, uint32_t d
     if (iter == controllerMap_.end()) {
         return false;
     }
-    return BrightnessManager::Get().DiscountBrightness(discount);
+    return BrightnessManager::Get().DiscountBrightness(discount, displayId);
 }
 
 bool DisplayPowerMgrService::OverrideBrightnessInner(uint32_t brightness, uint32_t displayId, uint32_t duration)
@@ -393,7 +393,7 @@ bool DisplayPowerMgrService::OverrideBrightnessInner(uint32_t brightness, uint32
     if (iter == controllerMap_.end()) {
         return false;
     }
-    return BrightnessManager::Get().OverrideBrightness(brightness, duration);
+    return BrightnessManager::Get().OverrideBrightness(brightness, duration, displayId);
 }
 
 bool DisplayPowerMgrService::OverrideDisplayOffDelayInner(uint32_t delayMs)
@@ -424,7 +424,7 @@ bool DisplayPowerMgrService::RestoreBrightnessInner(uint32_t displayId, uint32_t
     if (iter == controllerMap_.end()) {
         return false;
     }
-    bool ret = BrightnessManager::Get().RestoreBrightness(duration);
+    bool ret = BrightnessManager::Get().RestoreBrightness(duration, displayId);
     if (ret) {
         return true;
     }
@@ -438,7 +438,7 @@ uint32_t DisplayPowerMgrService::GetBrightnessInner(uint32_t displayId)
     if (iter == controllerMap_.end()) {
         return BRIGHTNESS_OFF;
     }
-    return BrightnessManager::Get().GetBrightness();
+    return BrightnessManager::Get().GetBrightness(displayId);
 }
 
 uint32_t DisplayPowerMgrService::GetDefaultBrightnessInner()
@@ -468,7 +468,7 @@ bool DisplayPowerMgrService::AdjustBrightnessInner(uint32_t id, int32_t value, u
     if (iterator == controllerMap_.end()) {
         return false;
     }
-    bool ret = BrightnessManager::Get().SetBrightness(value, duration);
+    bool ret = BrightnessManager::Get().SetBrightness(value, duration, false, id);
     if (ret) {
         return true;
     }
@@ -480,12 +480,12 @@ bool DisplayPowerMgrService::IsSupportLightSensor()
     return BrightnessManager::Get().IsSupportLightSensor();
 }
 
-bool DisplayPowerMgrService::IsAutoAdjustBrightnessInner()
+bool DisplayPowerMgrService::IsAutoAdjustBrightnessInner(uint32_t displayId)
 {
-    return BrightnessManager::Get().IsAutoAdjustBrightness();
+    return BrightnessManager::Get().IsAutoAdjustBrightness(displayId);
 }
 
-bool DisplayPowerMgrService::AutoAdjustBrightnessInner(bool enable, bool updateSetting)
+bool DisplayPowerMgrService::AutoAdjustBrightnessInner(bool enable, bool updateSetting, uint32_t displayId)
 {
     if (!Permission::IsSystem()) {
         return false;
@@ -493,8 +493,9 @@ bool DisplayPowerMgrService::AutoAdjustBrightnessInner(bool enable, bool updateS
     // Use mutex to synchronize BrightnessManager::AutoAdjustBrightness + autoBrightnessQueue_ operations,
     // ensuring atomic brightness adjustment and avoiding data races across threads.
     std::lock_guard lock(autoBrightnessMutex_);
-    DISPLAY_HILOGD(FEAT_BRIGHTNESS, "AutoAdjustBrightness start, enable: %{public}d", enable);
-    auto ret = BrightnessManager::Get().AutoAdjustBrightness(enable);
+    DISPLAY_HILOGD(FEAT_BRIGHTNESS, "AutoAdjustBrightness start, enable: %{public}d, displayId: %{public}u",
+        enable, displayId);
+    auto ret = BrightnessManager::Get().AutoAdjustBrightness(enable, displayId);
     if (!ret || !updateSetting) {
         return ret;
     }
@@ -544,7 +545,7 @@ bool DisplayPowerMgrService::BoostBrightnessInner(int32_t timeoutMs, uint32_t di
     RETURN_IF_WITH_RET(timeoutMs <= 0, false);
     auto iter = controllerMap_.find(displayId);
     RETURN_IF_WITH_RET(iter == controllerMap_.end(), false);
-    return BrightnessManager::Get().BoostBrightness(timeoutMs);
+    return BrightnessManager::Get().BoostBrightness(timeoutMs, 0, displayId);
 }
 
 bool DisplayPowerMgrService::CancelBoostBrightnessInner(uint32_t displayId)
@@ -555,7 +556,7 @@ bool DisplayPowerMgrService::CancelBoostBrightnessInner(uint32_t displayId)
     DISPLAY_HILOGD(FEAT_BRIGHTNESS, "Cancel boost brightness, id: %{public}d", displayId);
     auto iter = controllerMap_.find(displayId);
     RETURN_IF_WITH_RET(iter == controllerMap_.end(), false);
-    bool ret = BrightnessManager::Get().CancelBoostBrightness();
+    bool ret = BrightnessManager::Get().CancelBoostBrightness(0, displayId);
     if (ret) {
         return true;
     }
@@ -569,7 +570,7 @@ uint32_t DisplayPowerMgrService::GetDeviceBrightnessInner(uint32_t displayId, bo
     if (iter == controllerMap_.end()) {
         return BRIGHTNESS_OFF;
     }
-    return BrightnessManager::Get().GetDeviceBrightness(useHbm);
+    return BrightnessManager::Get().GetDeviceBrightness(useHbm, displayId);
 }
 
 bool DisplayPowerMgrService::SetCoordinatedInner(bool coordinated, uint32_t displayId)
@@ -1272,7 +1273,7 @@ ErrCode DisplayPowerMgrService::SetForcedBrightness(double value, uint32_t displ
         lastError_ = static_cast<int32_t>(DisplayErrors::ERR_PARAM_INVALID);
         return static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID);
     }
-    result = BrightnessManager::Get().SetForcedBrightness(value, duration, valueType);
+    result = BrightnessManager::Get().SetForcedBrightness(value, duration, valueType, displayId);
     return ERR_OK;
 }
 
@@ -1359,19 +1360,19 @@ ErrCode DisplayPowerMgrService::AdjustBrightness(uint32_t id, int32_t value, uin
     return ERR_OK;
 }
 
-ErrCode DisplayPowerMgrService::AutoAdjustBrightness(bool enable, bool& result)
+ErrCode DisplayPowerMgrService::AutoAdjustBrightness(bool enable, uint32_t displayId, bool& result)
 {
     NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::AutoAdjustBrightness");
-    result = AutoAdjustBrightnessInner(enable, true);
+    result = AutoAdjustBrightnessInner(enable, true, displayId);
     return ERR_OK;
 }
 
-ErrCode DisplayPowerMgrService::IsAutoAdjustBrightness(bool& result)
+ErrCode DisplayPowerMgrService::IsAutoAdjustBrightness(uint32_t displayId, bool& result)
 {
     NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::IsAutoAdjustBrightness");
-    result = IsAutoAdjustBrightnessInner();
+    result = IsAutoAdjustBrightnessInner(displayId);
     return ERR_OK;
 }
 
@@ -1472,7 +1473,7 @@ ErrCode DisplayPowerMgrService::NotifyScreenPowerStatus(uint32_t displayId, uint
     return ERR_OK;
 }
 
-ErrCode DisplayPowerMgrService::WaitDimmingDone()
+ErrCode DisplayPowerMgrService::WaitDimmingDone(uint32_t displayId)
 {
     NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::WaitDimmingDone");
@@ -1480,7 +1481,7 @@ ErrCode DisplayPowerMgrService::WaitDimmingDone()
         lastError_ = static_cast<int32_t>(DisplayErrors::ERR_SYSTEM_API_DENIED);
         return static_cast<ErrCode>(DisplayErrors::ERR_SYSTEM_API_DENIED);
     }
-    BrightnessManager::Get().WaitDimmingDone();
+    BrightnessManager::Get().WaitDimmingDone(displayId);
     return ERR_OK;
 }
 
@@ -1527,7 +1528,7 @@ std::string DisplayPowerMgrService::GetCallerIdWithPid(const std::string& caller
 
 ErrCode DisplayPowerMgrService::RegisterDataChangeListener(const sptr<IDisplayBrightnessListener>& listener,
     DisplayDataChangeListenerType listenerType, const std::string& callerId, const std::string& params,
-    int32_t& result)
+    uint32_t displayId, int32_t& result)
 {
     NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::RegisterDataChangeListener");
@@ -1548,12 +1549,12 @@ ErrCode DisplayPowerMgrService::RegisterDataChangeListener(const sptr<IDisplayBr
         lastError_ = static_cast<int32_t>(DisplayErrors::ERR_PARAM_INVALID);
         return static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID);
     }
-    result = BrightnessManager::Get().RegisterDataChangeListener(listener, listenerType, id, params);
+    result = BrightnessManager::Get().RegisterDataChangeListener(listener, listenerType, id, params, displayId);
     return ERR_OK;
 }
 
 ErrCode DisplayPowerMgrService::UnregisterDataChangeListener(
-    DisplayDataChangeListenerType listenerType, const std::string& callerId, int32_t& result)
+    DisplayDataChangeListenerType listenerType, const std::string& callerId, uint32_t displayId, int32_t& result)
 {
     NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::UnregisterDataChangeListener");
@@ -1572,7 +1573,8 @@ ErrCode DisplayPowerMgrService::UnregisterDataChangeListener(
         lastError_ = static_cast<int32_t>(DisplayErrors::ERR_PARAM_INVALID);
         return static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID);
     }
-    result = BrightnessManager::Get().UnregisterDataChangeListener(listenerType, GetCallerIdWithPid(callerId));
+    result = BrightnessManager::Get().UnregisterDataChangeListener(listenerType, GetCallerIdWithPid(callerId),
+        displayId);
     return ERR_OK;
 }
 

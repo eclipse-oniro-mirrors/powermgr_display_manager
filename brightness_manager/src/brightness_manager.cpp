@@ -15,8 +15,38 @@
 
 #include "brightness_manager.h"
 
+#include <cstdint>
+
+#include "display_cjson_utils.h"
+
 namespace OHOS {
 namespace DisplayPowerMgr {
+#if defined(OHOS_BUILD_ENABLE_BRIGHTNESS_WRAPPER) && defined(DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE)
+namespace {
+constexpr const char* JSON_PARAMS_KEY = "params";
+constexpr const char* JSON_DISPLAY_ID_KEY = "displayId";
+
+int32_t GetDisplayIdFromJson(const std::string& request)
+{
+    int32_t displayId = -1;
+    cJSON* root = cJSON_Parse(request.c_str());
+    if (root == nullptr) {
+        return displayId;
+    }
+    const cJSON* params = cJSON_GetObjectItemCaseSensitive(root, JSON_PARAMS_KEY);
+    if (DisplayJsonUtils::IsValidJsonObject(params)) {
+        const cJSON* displayIdNode = cJSON_GetObjectItemCaseSensitive(params, JSON_DISPLAY_ID_KEY);
+        if (DisplayJsonUtils::IsValidJsonNumber(displayIdNode) && displayIdNode->valuedouble >= 0 &&
+            displayIdNode->valuedouble <= static_cast<double>(INT32_MAX)) {
+            displayId = static_cast<int32_t>(displayIdNode->valuedouble);
+        }
+    }
+    cJSON_Delete(root);
+    return displayId;
+}
+} // namespace
+#endif
+
 BrightnessManager& BrightnessManager::Get()
 {
     static BrightnessManager brightnessManager;
@@ -436,14 +466,18 @@ void BrightnessManager::WaitDimmingDone(uint32_t id) const
 #endif
 }
 
-std::string BrightnessManager::RunJsonCommand(const std::string& request, uint32_t id)
+std::string BrightnessManager::RunJsonCommand(const std::string& request)
 {
 #ifdef OHOS_BUILD_ENABLE_BRIGHTNESS_WRAPPER
 #ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
-    if (auto ext = GetExt(id)) {
+    // Route by the displayId carried in the request JSON
+    auto id = GetDisplayIdFromJson(request);
+    std::shared_ptr<BrightnessManagerExt> ext = id < 0 ? nullptr : GetExt(static_cast<uint32_t>(id));
+    if (ext) {
         return ext->RunJsonCommand(request);
     }
-    return "";
+    DISPLAY_HILOGW(FEAT_BRIGHTNESS, "No bmext found for RunJsonCommand, displayId = %{public}d", id);
+    return R"({"ret": -1, "error": "No bmext found for RunJsonCommand"})";
 #else
     return mBrightnessManagerExt.RunJsonCommand(request);
 #endif

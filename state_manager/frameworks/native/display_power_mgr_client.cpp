@@ -307,12 +307,12 @@ bool DisplayPowerMgrClient::AdjustBrightness(uint32_t value, uint32_t duration, 
     return result;
 }
 
-bool DisplayPowerMgrClient::AutoAdjustBrightness(bool enable)
+bool DisplayPowerMgrClient::AutoAdjustBrightness(bool enable, uint32_t displayId)
 {
     auto proxy = GetProxy();
     RETURN_IF_WITH_RET(proxy == nullptr, false);
     bool result = false;
-    auto ret = proxy->AutoAdjustBrightness(enable, result);
+    auto ret = proxy->AutoAdjustBrightness(enable, displayId, result);
     if (ret != ERR_OK) {
         DISPLAY_HILOGE(COMP_FWK, "AutoAdjustBrightness, ret = %{public}d", ret);
         return false;
@@ -320,12 +320,12 @@ bool DisplayPowerMgrClient::AutoAdjustBrightness(bool enable)
     return result;
 }
 
-bool DisplayPowerMgrClient::IsAutoAdjustBrightness()
+bool DisplayPowerMgrClient::IsAutoAdjustBrightness(uint32_t displayId)
 {
     auto proxy = GetProxy();
     RETURN_IF_WITH_RET(proxy == nullptr, false);
     bool result = false;
-    auto ret = proxy->IsAutoAdjustBrightness(result);
+    auto ret = proxy->IsAutoAdjustBrightness(displayId, result);
     if (ret != ERR_OK) {
         DISPLAY_HILOGE(COMP_FWK, "IsAutoAdjustBrightness, ret = %{public}d", ret);
         return false;
@@ -416,11 +416,11 @@ uint32_t DisplayPowerMgrClient::GetDeviceBrightness(uint32_t displayId, bool use
     return brightness;
 }
 
-void DisplayPowerMgrClient::WaitDimmingDone()
+void DisplayPowerMgrClient::WaitDimmingDone(uint32_t displayId)
 {
     auto proxy = GetProxy();
     RETURN_IF(proxy == nullptr);
-    auto ret = proxy->WaitDimmingDone();
+    auto ret = proxy->WaitDimmingDone(displayId);
     if (ret != ERR_OK) {
         DISPLAY_HILOGE(COMP_FWK, "WaitDimmingDone, ret = %{public}d", ret);
     }
@@ -464,12 +464,13 @@ std::string DisplayPowerMgrClient::RunJsonCommand(const std::string& request)
 }
 
 int32_t DisplayPowerMgrClient::RegisterDataChangeListener(const sptr<IDisplayBrightnessListener>& listener,
-    DisplayDataChangeListenerType listenerType, const std::string& callerId, const std::string& params)
+    DisplayDataChangeListenerType listenerType, const std::string& callerId, const std::string& params,
+    uint32_t displayId)
 {
     auto proxy = GetProxy();
     RETURN_IF_WITH_RET(proxy == nullptr, -1); // -1 means failed
     int32_t result = DEFAULT_VALUE;
-    auto ret = proxy->RegisterDataChangeListener(listener, listenerType, callerId, params, result);
+    auto ret = proxy->RegisterDataChangeListener(listener, listenerType, callerId, params, displayId, result);
     if (ret != ERR_OK) {
         DISPLAY_HILOGE(COMP_FWK, "RegisterDataChangeListener, ret = %{public}d", ret);
     }
@@ -477,12 +478,12 @@ int32_t DisplayPowerMgrClient::RegisterDataChangeListener(const sptr<IDisplayBri
 }
 
 int32_t DisplayPowerMgrClient::UnregisterDataChangeListener(
-    DisplayDataChangeListenerType listenerType, const std::string& callerId)
+    DisplayDataChangeListenerType listenerType, const std::string& callerId, uint32_t displayId)
 {
     auto proxy = GetProxy();
     RETURN_IF_WITH_RET(proxy == nullptr, -1); // -1 means failed
     int32_t result = DEFAULT_VALUE;
-    auto ret = proxy->UnregisterDataChangeListener(listenerType, callerId, result);
+    auto ret = proxy->UnregisterDataChangeListener(listenerType, callerId, displayId, result);
     if (ret != ERR_OK) {
         DISPLAY_HILOGE(COMP_FWK, "UnregisterDataChangeListener, ret = %{public}d", ret);
     }

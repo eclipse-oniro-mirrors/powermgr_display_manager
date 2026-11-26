@@ -26,6 +26,7 @@ enum DisplayDataChangeListenerType {
     FACE_DETECTION_STATE = 5,            // notify face detection state changes (on/off)
     BRIGHTNESS_SLIDER = 6,               // notify brightness slider press/release events
     FORCE_ENTER_CONSTANT_MODE = 7,       // notify force enter into constant mode
+    AUTO_ADJUST_SWITCH = 8,              // notify auto adjust brightness switch changes
     MAX
 };
 

@@ -46,20 +46,20 @@ public:
     int32_t GetMaxBrightness(uint32_t& maxBrightness) override;
     int32_t GetMinBrightness(uint32_t& minBrightness) override;
     int32_t AdjustBrightness(uint32_t id, int32_t value, uint32_t duration, bool& bResult) override;
-    int32_t AutoAdjustBrightness(bool enable, bool& bResult) override;
-    int32_t IsAutoAdjustBrightness(bool& bResult) override;
+    int32_t AutoAdjustBrightness(bool enable, uint32_t displayId, bool& bResult) override;
+    int32_t IsAutoAdjustBrightness(uint32_t displayId, bool& bResult) override;
     int32_t BoostBrightness(int32_t timeoutMs, uint32_t displayId, bool& bResult) override;
     int32_t CancelBoostBrightness(uint32_t displayId, bool& bResult) override;
     int32_t GetDeviceBrightness(uint32_t displayId, bool useHbm, uint32_t& deviceBrightness) override;
     int32_t SetCoordinated(bool coordinated, uint32_t displayId, bool& bResult) override;
     ErrCode GetFeatureSupport(BrightnessFeatureType feature, bool& result) override;
-    ErrCode WaitDimmingDone() override;
+    ErrCode WaitDimmingDone(uint32_t displayId) override;
     ErrCode RunJsonCommand(const std::string& request, std::string& result) override;
     ErrCode RegisterDataChangeListener(const sptr<IDisplayBrightnessListener>& listener,
         DisplayDataChangeListenerType listenerType, const std::string& callerId, const std::string& params,
-        int32_t& result) override;
+        uint32_t displayId, int32_t& result) override;
     ErrCode UnregisterDataChangeListener(DisplayDataChangeListenerType listenerType, const std::string& callerId,
-        int32_t& result) override;
+        uint32_t displayId, int32_t& result) override;
     int32_t SetLightBrightnessThreshold(const std::vector<int32_t>& threshold,
         const sptr<IDisplayBrightnessCallback>& displayBrightnessCallback, uint32_t& retCode) override;
     int32_t RegisterCallback(const sptr<IDisplayPowerCallback>& displayPowercallback, bool& bResult) override;

@@ -270,8 +270,8 @@ HWTEST_F(DisplayPowerServiceBrightnessTest, DisplayPowerServiceBrightnessTest010
     DISPLAY_HILOGI(LABEL_TEST, "DisplayPowerServiceBrightnessTest010 function start!");
     EXPECT_TRUE(g_service != nullptr);
     bool ret = false;
-    g_service->AutoAdjustBrightness(false, ret);
-    g_service->IsAutoAdjustBrightness(ret);
+    g_service->AutoAdjustBrightness(false, 0, ret);
+    g_service->IsAutoAdjustBrightness(0, ret);
     EXPECT_FALSE(ret);
     DISPLAY_HILOGI(LABEL_TEST, "DisplayPowerServiceBrightnessTest010 function end!");
 }
