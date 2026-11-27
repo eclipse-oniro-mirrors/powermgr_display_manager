@@ -17,6 +17,7 @@ ohos_shared_library("brightness") {
   branch_protector_ret = "pac_ret"
   sources = [
     "${displaymgr_framework_path}/napi/brightness.cpp",
+    "${displaymgr_framework_path}/napi/brightness_listener.cpp",
     "${displaymgr_framework_path}/napi/brightness_module.cpp",
   ]
 
@@ -33,6 +34,7 @@ ohos_shared_library("brightness") {
 
   external_deps = [
     "c_utils:utils",
+    "cJSON:cjson",
     "ets_runtime:libark_jsruntime",
     "hilog:libhilog",
     "ipc:ipc_core",

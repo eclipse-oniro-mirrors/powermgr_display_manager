@@ -37,13 +37,15 @@ public:
     explicit Brightness(napi_env env, std::shared_ptr<PowerMgr::RunningLock> runningLock = nullptr);
     ~Brightness();
     void GetValue();
-    void SetValue(napi_callback_info& info);
+    napi_value SetValue(napi_callback_info& info);
     void SystemSetValue();
     void GetMode();
     void SetMode();
     void SetKeepScreenOn();
+    napi_value SetAutoModeEnabled(napi_callback_info& info);
+    napi_value GetAutoModeEnabled(napi_callback_info& info);
+    static napi_value ThrowNapiError(napi_env env, DisplayErrors code);
     napi_value GetCallbackInfo(napi_callback_info& info, uint32_t index, napi_valuetype checkType);
-    napi_value GetCallbackInfoWithThrow(napi_callback_info& info, uint32_t index, napi_valuetype checkType);
     bool CreateCallbackRef(napi_value& options);
     void CreateValueRef(napi_value& options, const std::string& valName, napi_valuetype checkType);
 
