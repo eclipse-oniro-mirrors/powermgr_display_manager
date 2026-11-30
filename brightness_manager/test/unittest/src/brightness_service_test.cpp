@@ -18,11 +18,7 @@
 #include <gtest/gtest-death-test.h>
 #include "display_log.h"
 #include "display_power_mgr_client.h"
-
-// Make private members accessible for testing
-#define private public
 #include "brightness_service.h"
-#undef private
 
 using namespace testing;
 using namespace testing::ext;

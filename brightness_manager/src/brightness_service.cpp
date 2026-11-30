@@ -97,9 +97,11 @@ BrightnessService& BrightnessService::Get()
     return brightnessManager;
 }
 
-void BrightnessService::Init(uint32_t defaultMax, uint32_t defaultMin)
+void BrightnessService::Init(uint32_t defaultMax, uint32_t defaultMin, uint32_t displayId)
 {
-    std::call_once(mInitCallFlag, [defaultMax, defaultMin, this] {
+    std::call_once(mInitCallFlag, [defaultMax, defaultMin, displayId, this] {
+        SetDisplayId(displayId);
+        DISPLAY_HILOGI(FEAT_BRIGHTNESS, "BrightnessService::Init displayId=%{public}u", displayId);
         queue_ = std::make_shared<FFRTQueue> ("brightness_manager");
         if (queue_ == nullptr) {
             return;
@@ -142,6 +144,14 @@ void BrightnessService::DeInit()
     }
 
     mDimming->Reset();
+}
+
+void BrightnessService::ProcessOnFirstBooted()
+{
+    uint32_t brightness = GetBrightness();
+    DISPLAY_HILOGI(FEAT_BRIGHTNESS, "ProcessOnFirstBooted displayId=%{public}u, brightness=%{public}u, "\
+        "state=%{public}d", mDisplayId, brightness, static_cast<int32_t>(mState));
+    SetBrightness(brightness, 0, false);
 }
 
 void BrightnessService::FoldStatusLisener::OnFoldStatusChanged(Rosen::FoldStatus foldStatus)

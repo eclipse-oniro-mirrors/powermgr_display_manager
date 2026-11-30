@@ -22,11 +22,7 @@ namespace OHOS {
 namespace DisplayPowerMgr {
 class BrightnessManagerExt {
 public:
-#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
-    BrightnessManagerExt(uint32_t displayId);
-#else
-    BrightnessManagerExt();
-#endif
+    BrightnessManagerExt() = default;
     ~BrightnessManagerExt();
 
     BrightnessManagerExt(const BrightnessManagerExt&) = delete;
@@ -34,8 +30,9 @@ public:
     BrightnessManagerExt(BrightnessManagerExt&&) = delete;
     BrightnessManagerExt& operator=(BrightnessManagerExt&&) = delete;
 
-    void Init(uint32_t defaultMax, uint32_t defaultMin);
+    void Init(uint32_t defaultMax, uint32_t defaultMin, uint32_t displayId = 0);
     void DeInit();
+    void ProcessOnFirstBooted();
     bool GetFeatureSupport(BrightnessFeatureType feature);
     void SetDisplayState(uint32_t id, DisplayState state, uint32_t reason);
     DisplayState GetState();
@@ -72,7 +69,7 @@ public:
     bool SetSceneMode(SceneModeType type, bool enable);
 
 private:
-    bool LoadBrightnessExtLibrary();
+    bool LoadBrightnessExtLibrary(uint32_t displayId);
     void CloseBrightnessExtLibrary();
     bool LoadBrightnessOps();
     bool LoadBrightnessOpsEx1();
@@ -80,9 +77,11 @@ private:
     bool LoadBrightnessStatus();
 
     bool mBrightnessManagerExtEnable = false;
+    std::atomic<bool> mFirstBooted {false};
     void* mBrightnessManagerExtHandle = nullptr;
     void* mBrightnessManagerInitFunc = nullptr;
     void* mBrightnessManagerDeInitFunc = nullptr;
+    void* mProcessOnFirstBootedFunc = nullptr;
     void* mSetDisplayStateFunc = nullptr;
     void* mGetDisplayStateFunc = nullptr;
     void* mIsSupportLightSensorFunc = nullptr;
@@ -115,11 +114,6 @@ private:
     void* mRegisterDataChangeListenerFunc = nullptr;
     void* mUnregisterDataChangeListenerFunc = nullptr;
     void* mSetSceneModeFunc = nullptr;
-
-#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
-private:
-    uint32_t mDisplayId {0};
-#endif
 };
 } // namespace DisplayPowerMgr
 } // namespace OHOS

@@ -20,6 +20,7 @@
 #include <vector>
 namespace OHOS::DisplayPowerMgr {
 static std::list<double> g_values{};
+static int g_processOnFirstBootedCount = 0;
 
 // 打桩接口
 void MockSetValue(double value)
@@ -31,6 +32,11 @@ void MockSetValue(double value)
 void MockClearValues(void)
 {
     g_values.clear();
+}
+
+int MockGetProcessOnFirstBootedCount(void)
+{
+    return g_processOnFirstBootedCount;
 }
 
 static double MockReturnValue(void)
@@ -48,8 +54,13 @@ static bool MockReturnBool(void)
     return MockReturnValue() >= 0;
 }
 
-void Init(uint32_t defaultMax, uint32_t defaultMin)
+void Init(uint32_t defaultMax, uint32_t defaultMin, uint32_t displayId)
 {
+}
+
+void ProcessOnFirstBooted()
+{
+    ++g_processOnFirstBootedCount;
 }
 
 void DeInit()
@@ -211,9 +222,11 @@ bool SetSceneMode(SceneModeType type, bool enable)
 void MockInitBrightnessManagerExt(OHOS::DisplayPowerMgr::BrightnessManagerExt& ext)
 {
     ext.CloseBrightnessExtLibrary();
+    g_processOnFirstBootedCount = 0;
     ext.mBrightnessManagerExtEnable = true;
     ext.mBrightnessManagerInitFunc = reinterpret_cast<void*>(Init);
     ext.mBrightnessManagerDeInitFunc = reinterpret_cast<void*>(DeInit);
+    ext.mProcessOnFirstBootedFunc = reinterpret_cast<void*>(ProcessOnFirstBooted);
     ext.mSetDisplayStateFunc = reinterpret_cast<void*>(SetDisplayState);
     ext.mGetDisplayStateFunc = reinterpret_cast<void*>(GetDisplayState);
     ext.mIsSupportLightSensorFunc = reinterpret_cast<void*>(IsSupportLightSensor);

@@ -65,12 +65,15 @@ std::shared_ptr<BrightnessManagerExt> BrightnessManager::GetExt(uint32_t screenI
     return it->second;
 }
 
-void BrightnessManager::CreateExt(const uint32_t screenId)
+void BrightnessManager::CreateExt(const uint32_t screenId, bool isOnConnect)
 {
     std::unique_lock<std::shared_mutex> lock(mMutex);
-    auto [it, inserted] = mMultiBrtMgrExt.emplace(screenId, std::make_shared<BrightnessManagerExt>(screenId));
+    auto [it, inserted] = mMultiBrtMgrExt.emplace(screenId, std::make_shared<BrightnessManagerExt>());
     if (inserted) {
-        it->second->Init(defaultMax_, defaultMin_);
+        it->second->Init(defaultMax_, defaultMin_, screenId);
+        if (isOnConnect && mDataReady.load()) {
+            it->second->ProcessOnFirstBooted();
+        }
     } else {
         DISPLAY_HILOGD(FEAT_BRIGHTNESS, "BMExt for display id=%{public}u already exists",
             static_cast<uint32_t>(screenId));
@@ -100,9 +103,15 @@ void BrightnessManager::UnRegisterScreenListener()
 void BrightnessManager::MultiScreenListener::OnConnect(uint64_t screenId)
 {
     DISPLAY_HILOGD(FEAT_BRIGHTNESS, "Display[%{public}u] connected.", static_cast<uint32_t>(screenId));
-    BrightnessManager::Get().CreateExt(static_cast<uint32_t>(screenId));
+    BrightnessManager::Get().CreateExt(static_cast<uint32_t>(screenId), true);
 }
 #endif
+
+void BrightnessManager::SetDataReady(bool ready)
+{
+    DISPLAY_HILOGI(FEAT_BRIGHTNESS, "SetDataReady ready=%{public}d", ready);
+    mDataReady.store(ready);
+}
 
 void BrightnessManager::Init(uint32_t defaultMax, uint32_t defaultMin)
 {
@@ -125,6 +134,24 @@ void BrightnessManager::Init(uint32_t defaultMax, uint32_t defaultMin)
 #endif
 #else
     BrightnessService::Get().Init(defaultMax, defaultMin);
+#endif
+}
+
+void BrightnessManager::ProcessOnFirstBooted()
+{
+#ifdef OHOS_BUILD_ENABLE_BRIGHTNESS_WRAPPER
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+    std::shared_lock<std::shared_mutex> lock(mMutex);
+    for (auto& [id, ext]: mMultiBrtMgrExt) {
+        if (ext != nullptr) {
+            ext->ProcessOnFirstBooted();
+        }
+    }
+#else
+    mBrightnessManagerExt.ProcessOnFirstBooted();
+#endif
+#else
+    BrightnessService::Get().ProcessOnFirstBooted();
 #endif
 }
 
@@ -313,6 +340,10 @@ void BrightnessManager::SetScreenOnBrightness(uint32_t id)
 {
 #ifdef OHOS_BUILD_ENABLE_BRIGHTNESS_WRAPPER
 #ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+    if (!mDataReady.load()) {
+        DISPLAY_HILOGI(FEAT_BRIGHTNESS, "SetScreenOnBrightness: just return due to data not ready");
+        return;
+    }
     if (auto ext = GetExt(id)) {
         ext->SetScreenOnBrightness();
     }
@@ -598,9 +629,8 @@ void BrightnessManager::SetDisplayId(uint32_t id)
 {
 #ifdef OHOS_BUILD_ENABLE_BRIGHTNESS_WRAPPER
 #ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
-    if (auto ext = GetExt(id)) {
-        ext->SetDisplayId(id);
-    }
+    // Multi-screen: each BrightnessManagerExt is bound to its displayId by Init, ignore the runtime update.
+    (void)id;
 #else
     mBrightnessManagerExt.SetDisplayId(id);
 #endif

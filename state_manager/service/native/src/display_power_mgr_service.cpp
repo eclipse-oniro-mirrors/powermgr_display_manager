@@ -108,7 +108,6 @@ void DisplayPowerMgrService::Init()
     for (const auto& id: displayIds) {
         DISPLAY_HILOGI(COMP_SVC, "find display, id=%{public}u", id);
         controllerMap_.emplace(id, std::make_shared<ScreenController>(id));
-        BrightnessManager::Get().SetDisplayId(id);
     }
 
     callback_ = nullptr;
@@ -148,7 +147,13 @@ void DisplayPowerMgrService::Reset()
 
 void DisplayPowerMgrService::HandleBootBrightness()
 {
+    BrightnessManager::Get().SetDataReady(true);
     BrightnessManager::Get().Init(BRIGHTNESS_MAX, BRIGHTNESS_MIN);
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+    std::call_once(initFlag_, [this] {
+        SetBootCompletedBrightness();
+    });
+#else
     std::call_once(initFlag_, [this] {
         SetBootCompletedBrightness();
         FFRTTask task = []() {
@@ -161,17 +166,17 @@ void DisplayPowerMgrService::HandleBootBrightness()
         autoBrightnessQueue_.SetTimer(ID_AUTO_SWITCH_CALLBACK, task);
     });
     RegisterSettingObservers();
+#endif
 }
 
 void DisplayPowerMgrService::SetBootCompletedBrightness()
 {
     uint32_t mainDisplayId = GetMainDisplayIdInner();
-    uint32_t brightness = GetBrightnessInner(mainDisplayId);
     uint32_t currentDisplayId = BrightnessManager::Get().GetCurrentDisplayId(mainDisplayId);
     auto state = GetDisplayStateInner(mainDisplayId);
     BrightnessManager::Get().SetDisplayId(currentDisplayId);
     BrightnessManager::Get().SetDisplayState(currentDisplayId, state, 0);
-    SetBrightnessInner(brightness, mainDisplayId, false);
+    BrightnessManager::Get().ProcessOnFirstBooted();
     DISPLAY_HILOGI(FEAT_BRIGHTNESS, "SetBootCompletedBrightness currentDisplayId=%{public}d", currentDisplayId);
 }
 
@@ -499,6 +504,7 @@ bool DisplayPowerMgrService::AutoAdjustBrightnessInner(bool enable, bool updateS
     if (!ret || !updateSetting) {
         return ret;
     }
+#ifndef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
     autoBrightnessQueue_.CancelAllTimer();
     FFRTTask task = [enable]() {
         if (DisplaySettingHelper::GetSettingAutoBrightness() != enable) {
@@ -509,6 +515,7 @@ bool DisplayPowerMgrService::AutoAdjustBrightnessInner(bool enable, bool updateS
         }
     };
     autoBrightnessQueue_.SetTimer(ID_AUTO_SWITCH_UPDATE, task);
+#endif
     return ret;
 }
 

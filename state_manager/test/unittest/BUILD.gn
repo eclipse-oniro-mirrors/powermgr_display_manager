@@ -50,7 +50,11 @@ deps_ex = [
 ohos_unittest("unittest_display_mgr_service") {
   module_out_path = module_output_path
 
-  defines += [ "GTEST" ]
+  defines += [
+    "GTEST",
+    "private=public",
+    "protected=public",
+  ]
   sanitize = {
     cfi = true
     cfi_cross_dso = true
@@ -170,7 +174,11 @@ ohos_unittest("unittest_display_mgr_brightness") {
 ohos_unittest("unittest_display_cilent_mock") {
   module_out_path = module_output_path
 
-  defines += [ "GTEST" ]
+  defines += [
+    "GTEST",
+    "private=public",
+    "protected=public",
+  ]
   sanitize = {
     cfi = true
     cfi_cross_dso = true
@@ -234,7 +242,11 @@ ohos_unittest("unittest_display_cilent_mock") {
 ohos_unittest("unittest_display_mgr_xcollie") {
   module_out_path = module_output_path
 
-  defines += [ "GTEST" ]
+  defines += [
+    "GTEST",
+    "private=public",
+    "protected=public",
+  ]
   sanitize = {
     cfi = true
     cfi_cross_dso = true

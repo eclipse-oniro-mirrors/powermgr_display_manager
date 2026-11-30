@@ -21,34 +21,33 @@
 
 namespace OHOS {
 namespace DisplayPowerMgr {
-#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
-BrightnessManagerExt::BrightnessManagerExt(uint32_t displayId)
-{
-    mDisplayId = displayId;
-}
-#else
-BrightnessManagerExt::BrightnessManagerExt()
-{
-}
-#endif
-
 BrightnessManagerExt::~BrightnessManagerExt()
 {
     CloseBrightnessExtLibrary();
 }
 
-void BrightnessManagerExt::Init(uint32_t defaultMax, uint32_t defaultMin)
+void BrightnessManagerExt::Init(uint32_t defaultMax, uint32_t defaultMin, uint32_t displayId)
 {
-    if (!LoadBrightnessExtLibrary()) {
+    if (!LoadBrightnessExtLibrary(displayId)) {
         return;
     }
-#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
-    SetDisplayId(mDisplayId);
-#else
-    SetDisplayId(0);
-#endif
-    auto init = reinterpret_cast<void (*)(uint32_t, uint32_t)>(mBrightnessManagerInitFunc);
-    init(defaultMax, defaultMin);
+    mFirstBooted = false;
+    auto init = reinterpret_cast<void (*)(uint32_t, uint32_t, uint32_t)>(mBrightnessManagerInitFunc);
+    if (init) {
+        init(defaultMax, defaultMin, displayId);
+    }
+}
+
+void BrightnessManagerExt::ProcessOnFirstBooted()
+{
+    if (!mBrightnessManagerExtEnable) {
+        return;
+    }
+    auto processOnFirstBootedFunc = reinterpret_cast<void (*)()>(mProcessOnFirstBootedFunc);
+    if (processOnFirstBootedFunc == nullptr || mFirstBooted.exchange(true)) {
+        return;
+    }
+    processOnFirstBootedFunc();
 }
 
 void BrightnessManagerExt::DeInit()
@@ -60,13 +59,16 @@ void BrightnessManagerExt::DeInit()
     CloseBrightnessExtLibrary();
 }
 
-bool BrightnessManagerExt::LoadBrightnessExtLibrary()
+bool BrightnessManagerExt::LoadBrightnessExtLibrary(uint32_t displayId)
 {
+#if !defined(DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE) || defined(FUZZ_TEST)
+    (void)displayId;
+#endif
 #ifndef FUZZ_TEST
 #ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
     Dl_namespace brt;
     Dl_namespace defaultNs;
-    std::string nsName = "bm_ns_" + std::to_string(mDisplayId);
+    std::string nsName = "bm_ns_" + std::to_string(displayId);
     dlns_init(&brt, nsName.c_str());
     dlns_init(&defaultNs, "ndk");
     dlns_create(&brt, "/system/lib64");
@@ -102,6 +104,11 @@ bool BrightnessManagerExt::LoadBrightnessOps()
     }
     mBrightnessManagerDeInitFunc = dlsym(mBrightnessManagerExtHandle, "DeInit");
     if (!mBrightnessManagerDeInitFunc) {
+        return false;
+    }
+    mProcessOnFirstBootedFunc = dlsym(mBrightnessManagerExtHandle, "ProcessOnFirstBooted");
+    if (!mProcessOnFirstBootedFunc) {
+        DISPLAY_HILOGE(FEAT_BRIGHTNESS, "dlsym ProcessOnFirstBooted func failed!");
         return false;
     }
     mGetCurrentDisplayIdFunc = dlsym(mBrightnessManagerExtHandle, "GetCurrentDisplayId");
@@ -291,8 +298,10 @@ void BrightnessManagerExt::CloseBrightnessExtLibrary()
         mBrightnessManagerExtHandle = nullptr;
     }
     mBrightnessManagerExtEnable = false;
+    mFirstBooted = false;
     mBrightnessManagerInitFunc = nullptr;
     mBrightnessManagerDeInitFunc = nullptr;
+    mProcessOnFirstBootedFunc = nullptr;
     mSetDisplayStateFunc = nullptr;
     mGetDisplayStateFunc = nullptr;
     mIsSupportLightSensorFunc = nullptr;

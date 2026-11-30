@@ -23,6 +23,8 @@ namespace DisplayPowerMgr {
 
 void MockSetValue(double value);
 void MockClearValues(void);
+int MockGetProcessOnFirstBootedCount(void);
+void ProcessOnFirstBooted();
 void MockInitBrightnessManagerExt(OHOS::DisplayPowerMgr::BrightnessManagerExt& ext);
 
 } // namespace DisplayPowerMgr
