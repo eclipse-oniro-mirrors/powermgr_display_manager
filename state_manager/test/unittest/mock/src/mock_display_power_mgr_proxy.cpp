@@ -109,12 +109,12 @@ int32_t MockDisplayPowerMgrProxy::AdjustBrightness(uint32_t id, int32_t value, u
     return ERR_FAIL;
 }
 
-int32_t MockDisplayPowerMgrProxy::AutoAdjustBrightness(bool enable, bool& isResult)
+int32_t MockDisplayPowerMgrProxy::AutoAdjustBrightness(bool enable, uint32_t displayId, bool& isResult)
 {
     return ERR_FAIL;
 }
 
-int32_t MockDisplayPowerMgrProxy::IsAutoAdjustBrightness(bool& isResult)
+int32_t MockDisplayPowerMgrProxy::IsAutoAdjustBrightness(uint32_t displayId, bool& isResult)
 {
     return ERR_FAIL;
 }
@@ -139,7 +139,7 @@ int32_t MockDisplayPowerMgrProxy::SetCoordinated(bool coordinated, uint32_t disp
     return ERR_FAIL;
 }
 
-ErrCode MockDisplayPowerMgrProxy::WaitDimmingDone()
+ErrCode MockDisplayPowerMgrProxy::WaitDimmingDone(uint32_t displayId)
 {
     return ERR_FAIL;
 }
@@ -156,13 +156,13 @@ ErrCode MockDisplayPowerMgrProxy::RunJsonCommand(const std::string& request, std
 
 ErrCode MockDisplayPowerMgrProxy::RegisterDataChangeListener(const sptr<IDisplayBrightnessListener>& listener,
     DisplayDataChangeListenerType listenerType, const std::string& callerId, const std::string& params,
-    int32_t& result)
+    uint32_t displayId, int32_t& result)
 {
     return ERR_FAIL;
 }
 
 ErrCode MockDisplayPowerMgrProxy::UnregisterDataChangeListener(
-    DisplayDataChangeListenerType listenerType, const std::string& callerId, int32_t& result)
+    DisplayDataChangeListenerType listenerType, const std::string& callerId, uint32_t displayId, int32_t& result)
 {
     return ERR_FAIL;
 }

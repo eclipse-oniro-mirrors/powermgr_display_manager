@@ -62,24 +62,25 @@ public:
     uint32_t GetMaxBrightness();
     uint32_t GetMinBrightness();
     bool AdjustBrightness(uint32_t value, uint32_t duration, uint32_t id = 0);
-    bool AutoAdjustBrightness(bool enable);
-    bool IsAutoAdjustBrightness();
+    bool AutoAdjustBrightness(bool enable, uint32_t displayId = 0);
+    bool IsAutoAdjustBrightness(uint32_t displayId = 0);
     bool SetScreenOnBrightness();
     bool UpdateScreenPowerState(bool isScreenOn);
     bool RegisterCallback(sptr<IDisplayPowerCallback> callback);
     bool BoostBrightness(int32_t timeoutMs, uint32_t displayId = 0);
     bool CancelBoostBrightness(uint32_t displayId = 0);
     uint32_t GetDeviceBrightness(uint32_t displayId = 0, bool useHbm = false);
-    void WaitDimmingDone();
+    void WaitDimmingDone(uint32_t displayId = 0);
     bool GetFeatureSupport(BrightnessFeatureType feature);
     bool SetCoordinated(bool coordinated, uint32_t displayId = 0);
     std::string RunJsonCommand(const std::string& request);
     // Registers a brightness data change listener. Returns 0 on success.
     // Both callerId (for server-side deduplication) and params (a JSON string) are optional.
     int32_t RegisterDataChangeListener(const sptr<IDisplayBrightnessListener>& listener,
-        DisplayDataChangeListenerType listenerType, const std::string& callerId = "", const std::string& params = "");
+        DisplayDataChangeListenerType listenerType, const std::string& callerId = "",
+        const std::string& params = "", uint32_t displayId = 0);
     int32_t UnregisterDataChangeListener(
-        DisplayDataChangeListenerType listenerType, const std::string& callerId = "");
+        DisplayDataChangeListenerType listenerType, const std::string& callerId = "", uint32_t displayId = 0);
     uint32_t SetLightBrightnessThreshold(std::vector<int32_t> threshold, sptr<IDisplayBrightnessCallback> callback);
     DisplayErrors GetError();
     int NotifyBrightnessManagerScreenPowerStatus(uint32_t displayId, uint32_t status);

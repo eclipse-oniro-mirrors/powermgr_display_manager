@@ -38,8 +38,8 @@ interface OHOS.DisplayPowerMgr.IDisplayPowerMgr {
     [customMsgOption flags=MessageOption::TF_IMAGE] void GetMaxBrightness([out] unsigned int maxBrightness);
     [customMsgOption flags=MessageOption::TF_IMAGE] void GetMinBrightness([out] unsigned int minBrightness);
     void AdjustBrightness([in] unsigned int id, [in] int value, [in] unsigned int duration, [out] boolean bResult);
-    void AutoAdjustBrightness([in] boolean enable, [out] boolean bResult);
-    void IsAutoAdjustBrightness([out] boolean bResult);
+    void AutoAdjustBrightness([in] boolean enable, [in] unsigned int displayId, [out] boolean bResult);
+    void IsAutoAdjustBrightness([in] unsigned int displayId, [out] boolean bResult);
     void RegisterCallback([in] IDisplayPowerCallback displayPowercallback, [out] boolean bResult);
     void BoostBrightness([in] int timeoutMs, [in] unsigned int displayId, [out] boolean bResult);
     void CancelBoostBrightness([in] unsigned int displayId, [out] boolean bResult);
@@ -50,9 +50,10 @@ interface OHOS.DisplayPowerMgr.IDisplayPowerMgr {
     void RunJsonCommand([in] String request, [out] String strResult);
     void RegisterDataChangeListener([in] IDisplayBrightnessListener listener,
         [in] DisplayDataChangeListenerType listenerType, [in] String callerId,
-        [in] String params, [out] int retCode);
+        [in] String params, [in] unsigned int displayId, [out] int retCode);
     void UnregisterDataChangeListener(
-        [in] DisplayDataChangeListenerType listenerType, [in] String callerId, [out] int retCode);
+        [in] DisplayDataChangeListenerType listenerType, [in] String callerId, [in] unsigned int displayId,
+        [out] int retCode);
     void SetMaxBrightness([in] double value, [in] unsigned int displayId, [in] unsigned int enterTestMode,
         [out] boolean bResult, [out] int retCode);
     void SetMaxBrightnessNit([in] unsigned int maxNit, [in] unsigned int enterTestMode, [out] boolean bResult,
@@ -60,7 +61,7 @@ interface OHOS.DisplayPowerMgr.IDisplayPowerMgr {
     void NotifyScreenPowerStatus([in] unsigned int displayId, [in] unsigned int displayPowerStatus,
         [out] int retCode);
     void SetScreenOnBrightness([out] boolean bResult);
-    void WaitDimmingDone();
+    void WaitDimmingDone([in] unsigned int displayId);
     void GetFeatureSupport([in] BrightnessFeatureType feature, [out] boolean bResult);
     void SetForcedBrightness([in] double value, [in] unsigned int displayId, [in] unsigned int duration,
         [in] BrightnessValueType valueType, [out] boolean bResult);
