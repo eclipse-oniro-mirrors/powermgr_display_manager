@@ -90,12 +90,15 @@ napi_value Brightness::SetValue(napi_callback_info& info)
         return nullptr;
     }
     auto [isOk, value, continuous, displayId] =
-        NapiArgs::ExtractNapiArgs<int32_t, std::optional<bool>, std::optional<uint32_t>>(env_, info);
+        NapiArgs::ExtractNapiArgs<double, std::optional<bool>, std::optional<uint32_t>>(env_, info);
     if (!isOk) {
         DISPLAY_HILOGW(COMP_FWK, "Failed to get the input number");
         return ThrowNapiError(env_, DisplayErrors::ERR_PARAM_INVALID);
     }
-    int32_t clamped = std::clamp(value, static_cast<int32_t>(MIN_BRIGHTNESS), static_cast<int32_t>(MAX_BRIGHTNESS));
+    // Legacy behaviour: a fractional brightness is truncated (89.7 -> 89) after clamping it into the valid
+    // range, so the double -> int32_t conversion can never overflow.
+    int32_t clamped = static_cast<int32_t>(
+        std::clamp(value, static_cast<double>(MIN_BRIGHTNESS), static_cast<double>(MAX_BRIGHTNESS)));
     bool isContinuous = continuous.value_or(false);
     uint32_t id = displayId.value_or(0);
     DISPLAY_HILOGI(FEAT_BRIGHTNESS, "Set brightness: id=%{public}u, %{public}d, %{public}d",

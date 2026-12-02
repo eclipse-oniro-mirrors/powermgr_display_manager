@@ -105,6 +105,20 @@ inline bool ExtractValue<int32_t>(napi_env env, napi_value value, int32_t& out)
 }
 
 template <>
+inline bool ExtractValue<double>(napi_env env, napi_value value, double& out)
+{
+    if (!IsType(env, value, napi_number)) {
+        return false;
+    }
+    double number = 0.0;
+    if (napi_get_value_double(env, value, &number) != napi_ok || !std::isfinite(number)) {
+        return false;
+    }
+    out = number;
+    return true;
+}
+
+template <>
 inline bool ExtractValue<uint32_t>(napi_env env, napi_value value, uint32_t& out)
 {
     if (!IsType(env, value, napi_number)) {
@@ -139,17 +153,8 @@ bool ExtractOneArg(napi_env env, size_t totalArgc, size_t argIndex, napi_value* 
         return false;
     }
 
-    if (Traits::isOptional) {
-        napi_valuetype type = napi_undefined;
-        if (napi_typeof(env, argv[argIndex], &type) != napi_ok) {
-            return false;
-        }
-        if (type == napi_undefined || type == napi_null) {
-            out = T {};
-            return true;
-        }
-    }
-
+    // An optional argument may only be omitted. Passing it explicitly as undefined/null is a type
+    // mismatch, so callers get a parameter error instead of silently falling back to the default.
     ValueType parsed {};
     if (!ExtractValue<ValueType>(env, argv[argIndex], parsed)) {
         return false;
@@ -162,10 +167,11 @@ bool ExtractOneArg(napi_env env, size_t totalArgc, size_t argIndex, napi_value* 
 /**
  * Extract positional arguments from a napi callback.
  *
- * A plain type is mandatory, std::optional<T> is optional (missing argument yields std::nullopt), and
- * NapiCallback extracts a JS function (e.g. the listener callback). Returns std::tuple<bool, Types...>;
- * the first element is false when the caller passed too many arguments or a value does not match the
- * expected type. No exception is thrown here, the caller decides how to report the failure.
+ * A plain type is mandatory, std::optional<T> may be omitted (a missing argument yields std::nullopt;
+ * an explicit undefined/null is still a type mismatch), and NapiCallback extracts a JS function (e.g.
+ * the listener callback). Returns std::tuple<bool, Types...>; the first element is false when the
+ * caller passed too many arguments or a value does not match the expected type. No exception is
+ * thrown here, the caller decides how to report the failure.
  */
 template <typename... Types>
 std::tuple<bool, Types...> ExtractNapiArgs(napi_env env, napi_callback_info info)
