@@ -30,7 +30,7 @@
 - `state_manager/frameworks/native/`：客户端 SDK 实现（`display_power_mgr_client.cpp`）。
 - `state_manager/frameworks/napi/`：ArkTS NAPI 绑定。
 - `state_manager/frameworks/ets/taihe/`：taihe FFI **生成产物**。
-- `state_manager/service/zidl/`：IPC 接口实现（**本项目不使用 `.idl` 文件**，直接手写 stub/proxy）。
+- `state_manager/service/zidl/`：IPC 接口实现（主接口通过 IDL（`idl_gen_interface`）生成 proxy/stub，回调接口手写 proxy/stub）。
 - `state_manager/service/native/include/` + `state_manager/service/native/src/`：服务端实现。
 - `state_manager/service/etc/`：亮度配置文件。
 - `state_manager/sa_profile/3308.json`：SA 3308 注册配置。
@@ -54,7 +54,7 @@
 
 #### 仓库顶层
 
-- `displaymgr.gni`：3 个特性开关 + part 检测。
+- `displaymgr.gni`：4 个特性开关（`brightnessext`/`poweroff_strategy`/`support_display_cli`/`multi_screen_state`）+ part 检测。
 - `displaymanager.yaml` + `powermanager.yaml`：HiSysEvent 配置。
 - `bundle.json`：构建配置。
 - `tools/ohos-displayManager/`：`display-shell` CLI 命令行工具。
@@ -94,7 +94,7 @@
           ↓
 客户端 SDK
   DisplayPowerMgrClient (state_manager/frameworks/native/display_power_mgr_client.cpp)
-    -> IDisplayPowerMgr proxy (state_manager/service/zidl，手写)
+    -> IDisplayPowerMgr proxy (IDL 生成 idl_gen_interface，构建产物不在源码树；回调 proxy 在 state_manager/service/zidl，手写)
         ↓ IPC (SystemAbility 3308)
 服务端
   DisplayPowerMgrService (state_manager/service/native，继承 SystemAbility)
@@ -122,7 +122,7 @@ brightness_manager（库，无 SA）
 | 任务类型 | 读取 |
 |---|---|
 | 公共 API 新增/修改 | `state_manager/interfaces/inner_api/native/include/*.h` + `state_manager/frameworks/native/` + `state_manager/frameworks/napi/` + `*.map` 版本脚本 |
-| IPC 接口变更 | `state_manager/service/zidl/include/*.h` + `state_manager/service/zidl/src/*.cpp` + `state_manager/interfaces/inner_api/native/include/*_ipc_interface_code.h`（**本项目不使用 `.idl`，直接手写 proxy/stub**） |
+| IPC 接口变更 | `state_manager/service/IDisplayPowerMgr.idl`（主接口）+ `state_manager/service/zidl/include/*.h` + `state_manager/service/zidl/src/*.cpp`（回调）+ `state_manager/interfaces/inner_api/native/include/*_ipc_interface_code.h`（主接口通过 IDL（`idl_gen_interface`）生成 proxy/stub，回调接口手写 proxy/stub） |
 | 屏幕亮灭流程 | `state_manager/service/native/include/display_power_mgr_service.h` + `state_manager/service/native/src/display_power_mgr_service.cpp` |
 | 亮度调节 | `brightness_manager/include/brightness_service.h` + `brightness_manager.h` + `brightness_action.h` + `brightness_manager/src/brightness_*.cpp` |
 | 亮度 dimming | `brightness_manager/include/brightness_dimming.h` + `brightness_dimming_callback.h` + `brightness_manager/src/brightness_dimming.cpp` |
@@ -142,12 +142,24 @@ brightness_manager（库，无 SA）
 | 构建配置 | `bundle.json`（依赖、syscap、rom/ram）+ `displaymgr.gni`（特性开关、part 检测）+ 各 `BUILD.gn` |
 | DFX（日志/事件） | `displaymanager.yaml` + `powermanager.yaml`（HiSysEvent 配置）+ grep `HiSysEvent` 调用点 |
 
+### docs/knowledge 文档路由
+
+| 问题 | 先读 |
+|---|---|
+| 业务定位、核心流程与消费方 | [业务背景](docs/knowledge/business-context.md) |
+| 架构分层与构建入口 | [架构设计](docs/knowledge/architecture.md) |
+| 修改代码前的编码约束 | [编码铁律](docs/knowledge/coding-standards.md) |
+| 术语 | [术语表](docs/knowledge/glossary.md) |
+| 核心实体与生命周期 | [业务实体](docs/knowledge/displaymgr-Entity.md) |
+| 核心技术机制 | [技术机制](docs/knowledge/displaymgr-Technology.md) |
+| 对外API面盘点、API契约、场景用法与变更边界 | [API知识库](docs/api-knowledge/README.md) |
+
 ### Path-based routing
 
 | 修改路径 | 需了解的上下文 |
 |---|---|
 | `state_manager/interfaces/inner_api/native/` | 所有 C++ 消费者的公共 API，变更需同步 `state_manager/frameworks/napi/`、`state_manager/frameworks/ets/taihe/` 两套绑定并检查 `*.map` 版本脚本 |
-| `state_manager/service/zidl/` | IPC 接口层，**手写 proxy/stub**（不通过 `.idl` 生成），修改接口签名需同时改 `_stub`/`_proxy` 两套文件并同步 `_ipc_interface_code.h` 码值 |
+| `state_manager/service/zidl/` | IPC 接口层，主接口通过 IDL（`idl_gen_interface`）生成 proxy/stub，回调接口手写 proxy/stub；修改回调接口签名须同步两侧实现文件并核对 `_ipc_interface_code.h` 码值 |
 | `state_manager/service/native/include/display_power_mgr_service.h` | 服务端核心类，修改前需理解屏幕状态机、灭屏策略、与 brightness_manager 的调用关系 |
 | `state_manager/service/etc/` | 亮度配置默认值，影响所有产品的默认亮度行为 |
 | `state_manager/sa_profile/3308.json` | SA 3308 注册配置 |
@@ -159,7 +171,7 @@ brightness_manager（库，无 SA）
 | `brightness_manager/include/light_lux_manager.h` | 环境光采集核心，HDI 上报频率和过滤策略影响系统负载 |
 | `brightness_manager/include/*_config_parser.h` | 配置解析器，schema 变更需评估配置文件兼容性 |
 | `state_manager/frameworks/ets/taihe/` | taihe FFI **生成产物**，不要手改 |
-| `displaymgr.gni` | 3 个特性开关 + part 检测，开关变更需同步 `bundle.json` |
+| `displaymgr.gni` | 4 个特性开关（含 `multi_screen_state`）+ part 检测，开关变更需同步 `bundle.json` |
 | `state_manager/utils/native/` + `state_manager/utils/` | 工具层，影响范围较小 |
 | `displaymanager.yaml` + `powermanager.yaml` | HiSysEvent 事件定义，新增事件需在此声明 |
 
@@ -189,7 +201,7 @@ brightness_manager（库，无 SA）
 | 亮度扩展 | `display_manager_feature_brightnessext` 控制的扩展亮度配置 | `displaymgr.gni` + `brightness_manager/include/brightness_manager_ext.h` |
 | SystemAbility / SA | OpenHarmony 系统服务框架，本服务 SA ID 3308 | `state_manager/sa_profile/3308.json` |
 | sptr | OpenHarmony 共享指针（`refbase.h`），非 `std::shared_ptr` | 全项目 |
-| ErrCode | 错误码返回类型 | `state_manager/interfaces/inner_api/native/include/display_power_errors.h`（如有） |
+| ErrCode | 错误码返回类型 | `state_manager/utils/native/include/display_mgr_errors.h` |
 | FFRT | Function Flow Runtime，华为协作式异步任务调度框架 | `brightness_manager/include/brightness_ffrt.h` |
 | HWTEST_F | OpenHarmony 测试用例宏 | 全项目测试代码 |
 | 特性开关 | `displaymgr.gni` 中 `declare_args()` 控制条件编译 | `displaymgr.gni` |
@@ -257,7 +269,7 @@ brightness_manager（库，无 SA）
 
 ### 项目特定陷阱
 
-- **手写 proxy/stub 同步**：本项目不使用 `.idl`，修改接口签名必须同时改 stub（服务端入参解码）和 proxy（客户端出参编码），漏改一侧会导致 IPC 数据错乱
+- **proxy/stub 同步**：主接口通过 IDL（`idl_gen_interface`）生成 proxy/stub，回调接口手写 proxy/stub；修改回调接口签名须同步两侧（客户端编码侧 / 服务端解码侧），漏改一侧会导致 IPC 数据错乱
 - **IPC 码值稳定性**：`*_ipc_interface_code.h` 中的码值是 ABI 契约，新增接口必须追加新码值，不能复用或调整已有码值，否则旧客户端会调用错误接口
 - **双模块单向依赖**：`state_manager` 依赖 `brightness_manager`，反向调用会导致循环依赖
 - **特性开关的 `defines` 双写**：`displaymgr.gni` 中开关既要改 `declare_args()` 默认值，也要在对应 `if` 块更新 `defines`，漏掉一处会导致特性开关失效
