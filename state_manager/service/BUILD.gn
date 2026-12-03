@@ -57,14 +57,13 @@ ohos_shared_library("displaymgrservice") {
   ]
 
   deps = [
+    "${brightnessmgr_root_path}:brightness_manager",
     "${displaymgr_root_path}/service:displaymgr_stub",
   ]
   public_configs = [
     ":displaymgr_public_config",
     "${brightnessmgr_root_path}:brightness_manager_config",
   ]
-
-  public_deps = [ "${brightnessmgr_root_path}:brightness_manager" ]
 
   external_deps = [ "power_manager:power_permission" ]
   external_deps += [
@@ -104,6 +103,18 @@ ohos_shared_library("displaymgrservice") {
   if (display_manager_feature_poweroff_strategy) {
     sources += [
       "native/src/miscellaneous_display_power_strategy.cpp",
+    ]
+  }
+  if (display_manager_feature_multi_screen_state) {
+    defines += [ "DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE" ]
+    external_deps += [
+      "ability_base:want",
+      "common_event_service:cesfwk_innerkits",
+      "os_account:os_account_innerkits",
+    ]
+    sources += [
+      "native/src/multi_screen_display_state_callback_manager.cpp",
+      "zidl/src/multi_screen_display_state_callback_proxy.cpp",
     ]
   }
   shlib_type = "sa"

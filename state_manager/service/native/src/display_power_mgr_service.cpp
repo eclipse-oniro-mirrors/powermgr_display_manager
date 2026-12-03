@@ -24,6 +24,13 @@
 #include "ipc_skeleton.h"
 #include "new"
 #include "screen_action.h"
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+#include <cinttypes>
+#include <mutex>
+#include <algorithm>
+#include <iterator>
+#include <os_account_manager.h>
+#endif
 #ifdef ENABLE_SENSOR_PART
 #include "sensor_agent.h"
 #endif
@@ -56,10 +63,15 @@ const uint32_t NORMAL_MODE = 2;
 const uint32_t BOOTED_COMPLETE_DELAY_TIME = 2000;
 const int32_t ERR_OK = 0;
 
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+constexpr uint32_t MAX_SCREEN_NAME_LENGTH = 100;
+constexpr int32_t INVALID_USER_ID = -1;
+#endif
+
 #define CHECK_PARAM_WITH_RET(value, lower, upper, ret) \
     RETURN_IF_WITH_RET(IS_OUT_RANGE(value, lower, upper), ret)
-#define CHECK_PARAM_DURATION(value) \
-    RETURN_IF_WITH_RET(IS_OUT_RANGE(value, 0, 60 * 1000), false)
+#define CHECK_PARAM_DURATION_WITH_RET(value, ret) \
+    RETURN_IF_WITH_RET(IS_OUT_RANGE(value, 0, 60 * 1000), ret)
 }
 namespace {
 const uint32_t ID_AUTO_SWITCH_CALLBACK = 0;
@@ -96,11 +108,13 @@ void DisplayPowerMgrService::Init()
     for (const auto& id: displayIds) {
         DISPLAY_HILOGI(COMP_SVC, "find display, id=%{public}u", id);
         controllerMap_.emplace(id, std::make_shared<ScreenController>(id));
-        BrightnessManager::Get().SetDisplayId(id);
     }
 
     callback_ = nullptr;
     cbDeathRecipient_ = nullptr;
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+    multiScreenCallbackMgr_ = std::make_shared<MultiScreenDisplayStateCallbackManager>();
+#endif
     RegisterBootCompletedCallback();
 }
 
@@ -133,7 +147,13 @@ void DisplayPowerMgrService::Reset()
 
 void DisplayPowerMgrService::HandleBootBrightness()
 {
+    BrightnessManager::Get().SetDataReady(true);
     BrightnessManager::Get().Init(BRIGHTNESS_MAX, BRIGHTNESS_MIN);
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+    std::call_once(initFlag_, [this] {
+        SetBootCompletedBrightness();
+    });
+#else
     std::call_once(initFlag_, [this] {
         SetBootCompletedBrightness();
         FFRTTask task = []() {
@@ -146,17 +166,17 @@ void DisplayPowerMgrService::HandleBootBrightness()
         autoBrightnessQueue_.SetTimer(ID_AUTO_SWITCH_CALLBACK, task);
     });
     RegisterSettingObservers();
+#endif
 }
 
 void DisplayPowerMgrService::SetBootCompletedBrightness()
 {
     uint32_t mainDisplayId = GetMainDisplayIdInner();
-    uint32_t brightness = GetBrightnessInner(mainDisplayId);
     uint32_t currentDisplayId = BrightnessManager::Get().GetCurrentDisplayId(mainDisplayId);
     auto state = GetDisplayStateInner(mainDisplayId);
     BrightnessManager::Get().SetDisplayId(currentDisplayId);
     BrightnessManager::Get().SetDisplayState(currentDisplayId, state, 0);
-    SetBrightnessInner(brightness, mainDisplayId, false);
+    BrightnessManager::Get().ProcessOnFirstBooted();
     DISPLAY_HILOGI(FEAT_BRIGHTNESS, "SetBootCompletedBrightness currentDisplayId=%{public}d", currentDisplayId);
 }
 
@@ -216,17 +236,19 @@ bool DisplayPowerMgrService::SetScreenOnBrightnessInner()
     return true;
 }
 
-bool DisplayPowerMgrService::IsScreenOnStrengthenInner()
+bool DisplayPowerMgrService::UpdateScreenPowerStateInner(bool isScreenOn)
 {
-    bool isScreenOn = false;
-    for (auto& iter: controllerMap_) {
-        DisplayState state = iter.second->UpdateCachedState();
-        if (state == DisplayState::DISPLAY_ON) {
-            isScreenOn = true;
+    DisplayState displayState = isScreenOn ? DisplayState::DISPLAY_ON : DisplayState::DISPLAY_OFF;
+    auto iterator = controllerMap_.find(DEFALUT_DISPLAY_ID);
+    if (iterator == controllerMap_.end()) {
+        iterator = controllerMap_.find(GetMainDisplayIdInner());
+        if (iterator == controllerMap_.end()) {
+            DISPLAY_HILOGE(COMP_SVC, "UpdateScreenPowerState failed, no controller found");
+            return false;
         }
     }
-    DISPLAY_HILOGI(COMP_SVC, "[UL_POWER] IsScreenOnStrengthen %{public}d", isScreenOn);
-    return isScreenOn;
+    iterator->second->UpdateCachedState(displayState);
+    return true;
 }
 
 void DisplayPowerMgrService::ClearOffset()
@@ -300,7 +322,7 @@ void DisplayPowerMgrService::UndoSetDisplayStateInner(uint32_t id, DisplayState 
 {
     DISPLAY_HILOGI(COMP_SVC, "[UL_POWER]undo brightness SetDisplayState:%{public}u", curState);
     BrightnessManager::Get().SetDisplayState(id, curState, reason);
-    if (curState == DisplayState::DISPLAY_ON) {
+    if (curState == DisplayState::DISPLAY_ON || curState == DisplayState::DISPLAY_DIM) {
         BrightnessManager::Get().SetScreenOnBrightness();
     }
 }
@@ -348,7 +370,7 @@ bool DisplayPowerMgrService::SetBrightnessInner(uint32_t value, uint32_t display
     auto brightness = GetSafeBrightness(value);
     DISPLAY_HILOGI(FEAT_BRIGHTNESS, "SetBrightness displayId=%{public}u, value=%{public}u, continuous=%{public}d",
         displayId, brightness, continuous);
-    return BrightnessManager::Get().SetBrightness(brightness, 0, continuous);
+    return BrightnessManager::Get().SetBrightness(brightness, 0, continuous, displayId);
 }
 
 bool DisplayPowerMgrService::DiscountBrightnessInner(double discount, uint32_t displayId)
@@ -361,7 +383,7 @@ bool DisplayPowerMgrService::DiscountBrightnessInner(double discount, uint32_t d
     if (iter == controllerMap_.end()) {
         return false;
     }
-    return BrightnessManager::Get().DiscountBrightness(discount);
+    return BrightnessManager::Get().DiscountBrightness(discount, displayId);
 }
 
 bool DisplayPowerMgrService::OverrideBrightnessInner(uint32_t brightness, uint32_t displayId, uint32_t duration)
@@ -371,12 +393,12 @@ bool DisplayPowerMgrService::OverrideBrightnessInner(uint32_t brightness, uint32
     }
     DISPLAY_HILOGI(COMP_SVC, "OverrideBrightness displayId=%{public}u, value=%{public}u, duration=%{public}d",
         displayId, brightness, duration);
-    CHECK_PARAM_DURATION(duration);
+    CHECK_PARAM_DURATION_WITH_RET(duration, false);
     auto iter = controllerMap_.find(displayId);
     if (iter == controllerMap_.end()) {
         return false;
     }
-    return BrightnessManager::Get().OverrideBrightness(brightness, duration);
+    return BrightnessManager::Get().OverrideBrightness(brightness, duration, displayId);
 }
 
 bool DisplayPowerMgrService::OverrideDisplayOffDelayInner(uint32_t delayMs)
@@ -402,12 +424,12 @@ bool DisplayPowerMgrService::RestoreBrightnessInner(uint32_t displayId, uint32_t
     }
     DISPLAY_HILOGI(COMP_SVC, "RestoreBrightness displayId=%{public}u, duration=%{public}d",
         displayId, duration);
-    CHECK_PARAM_DURATION(duration);
+    CHECK_PARAM_DURATION_WITH_RET(duration, false);
     auto iter = controllerMap_.find(displayId);
     if (iter == controllerMap_.end()) {
         return false;
     }
-    bool ret = BrightnessManager::Get().RestoreBrightness(duration);
+    bool ret = BrightnessManager::Get().RestoreBrightness(duration, displayId);
     if (ret) {
         return true;
     }
@@ -421,7 +443,7 @@ uint32_t DisplayPowerMgrService::GetBrightnessInner(uint32_t displayId)
     if (iter == controllerMap_.end()) {
         return BRIGHTNESS_OFF;
     }
-    return BrightnessManager::Get().GetBrightness();
+    return BrightnessManager::Get().GetBrightness(displayId);
 }
 
 uint32_t DisplayPowerMgrService::GetDefaultBrightnessInner()
@@ -446,12 +468,12 @@ bool DisplayPowerMgrService::AdjustBrightnessInner(uint32_t id, int32_t value, u
     }
     DISPLAY_HILOGI(FEAT_BRIGHTNESS, "AdjustBrightness %{public}d, %{public}d, %{public}d",
                    id, value, duration);
-    CHECK_PARAM_DURATION(duration);
+    CHECK_PARAM_DURATION_WITH_RET(duration, false);
     auto iterator = controllerMap_.find(id);
     if (iterator == controllerMap_.end()) {
         return false;
     }
-    bool ret = BrightnessManager::Get().SetBrightness(value, duration);
+    bool ret = BrightnessManager::Get().SetBrightness(value, duration, false, id);
     if (ret) {
         return true;
     }
@@ -463,12 +485,12 @@ bool DisplayPowerMgrService::IsSupportLightSensor()
     return BrightnessManager::Get().IsSupportLightSensor();
 }
 
-bool DisplayPowerMgrService::IsAutoAdjustBrightnessInner()
+bool DisplayPowerMgrService::IsAutoAdjustBrightnessInner(uint32_t displayId)
 {
-    return BrightnessManager::Get().IsAutoAdjustBrightness();
+    return BrightnessManager::Get().IsAutoAdjustBrightness(displayId);
 }
 
-bool DisplayPowerMgrService::AutoAdjustBrightnessInner(bool enable, bool updateSetting)
+bool DisplayPowerMgrService::AutoAdjustBrightnessInner(bool enable, bool updateSetting, uint32_t displayId)
 {
     if (!Permission::IsSystem()) {
         return false;
@@ -476,11 +498,13 @@ bool DisplayPowerMgrService::AutoAdjustBrightnessInner(bool enable, bool updateS
     // Use mutex to synchronize BrightnessManager::AutoAdjustBrightness + autoBrightnessQueue_ operations,
     // ensuring atomic brightness adjustment and avoiding data races across threads.
     std::lock_guard lock(autoBrightnessMutex_);
-    DISPLAY_HILOGD(FEAT_BRIGHTNESS, "AutoAdjustBrightness start, enable: %{public}d", enable);
-    auto ret = BrightnessManager::Get().AutoAdjustBrightness(enable);
+    DISPLAY_HILOGD(FEAT_BRIGHTNESS, "AutoAdjustBrightness start, enable: %{public}d, displayId: %{public}u",
+        enable, displayId);
+    auto ret = BrightnessManager::Get().AutoAdjustBrightness(enable, displayId);
     if (!ret || !updateSetting) {
         return ret;
     }
+#ifndef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
     autoBrightnessQueue_.CancelAllTimer();
     FFRTTask task = [enable]() {
         if (DisplaySettingHelper::GetSettingAutoBrightness() != enable) {
@@ -491,6 +515,7 @@ bool DisplayPowerMgrService::AutoAdjustBrightnessInner(bool enable, bool updateS
         }
     };
     autoBrightnessQueue_.SetTimer(ID_AUTO_SWITCH_UPDATE, task);
+#endif
     return ret;
 }
 
@@ -527,7 +552,7 @@ bool DisplayPowerMgrService::BoostBrightnessInner(int32_t timeoutMs, uint32_t di
     RETURN_IF_WITH_RET(timeoutMs <= 0, false);
     auto iter = controllerMap_.find(displayId);
     RETURN_IF_WITH_RET(iter == controllerMap_.end(), false);
-    return BrightnessManager::Get().BoostBrightness(timeoutMs);
+    return BrightnessManager::Get().BoostBrightness(timeoutMs, 0, displayId);
 }
 
 bool DisplayPowerMgrService::CancelBoostBrightnessInner(uint32_t displayId)
@@ -538,7 +563,7 @@ bool DisplayPowerMgrService::CancelBoostBrightnessInner(uint32_t displayId)
     DISPLAY_HILOGD(FEAT_BRIGHTNESS, "Cancel boost brightness, id: %{public}d", displayId);
     auto iter = controllerMap_.find(displayId);
     RETURN_IF_WITH_RET(iter == controllerMap_.end(), false);
-    bool ret = BrightnessManager::Get().CancelBoostBrightness();
+    bool ret = BrightnessManager::Get().CancelBoostBrightness(0, displayId);
     if (ret) {
         return true;
     }
@@ -552,7 +577,7 @@ uint32_t DisplayPowerMgrService::GetDeviceBrightnessInner(uint32_t displayId, bo
     if (iter == controllerMap_.end()) {
         return BRIGHTNESS_OFF;
     }
-    return BrightnessManager::Get().GetDeviceBrightness(useHbm);
+    return BrightnessManager::Get().GetDeviceBrightness(useHbm, displayId);
 }
 
 bool DisplayPowerMgrService::SetCoordinatedInner(bool coordinated, uint32_t displayId)
@@ -582,6 +607,349 @@ void DisplayPowerMgrService::NotifyStateChangeCallback(uint32_t displayId, Displ
     if (callback_ != nullptr) {
         callback_->OnDisplayStateChanged(displayId, state, reason);
     }
+}
+
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+DisplayErrors DisplayPowerMgrService::SetMultiScreenDisplayStateInner(uint64_t displayId,
+    const std::string& screenName, DisplayState state, uint32_t reason)
+{
+    DISPLAY_HILOGI(COMP_SVC,
+        "[UL_POWER_IVI] SetMultiScreenDisplayStateInner displayId=%{public}" PRIu64 ", screenName=%{public}s,"
+        " state=%{public}u, reason=%{public}u",
+        displayId, screenName.c_str(), static_cast<uint32_t>(state), reason);
+    if (!Permission::IsSystem()) {
+        DISPLAY_HILOGI(COMP_SVC, "SetMultiScreenDisplayStateInner failed, System permission intercept");
+        return DisplayErrors::ERR_SYSTEM_API_DENIED;
+    }
+    if (!Permission::IsNativePermissionGranted("ohos.permission.MULTI_SCREEN_MANAGER")) {
+        DISPLAY_HILOGI(COMP_SVC,
+            "SetMultiScreenDisplayStateInner failed, The caller does not have the permission");
+        return DisplayErrors::ERR_PERMISSION_DENIED;
+    }
+    if (state != DisplayState::DISPLAY_ON && state != DisplayState::DISPLAY_OFF) {
+        DISPLAY_HILOGE(COMP_SVC, "invalid state=%{public}u for multi-screen, only ON/OFF supported",
+            static_cast<uint32_t>(state));
+        return DisplayErrors::ERR_PARAM_INVALID;
+    }
+    if (screenName.length() > MAX_SCREEN_NAME_LENGTH) {
+        DISPLAY_HILOGE(COMP_SVC, "invalid screenName length=%{public}zu, max=%{public}u",
+            screenName.length(), MAX_SCREEN_NAME_LENGTH);
+        return DisplayErrors::ERR_PARAM_INVALID;
+    }
+    std::shared_ptr<ScreenController> controller;
+    {
+        std::lock_guard<ffrt::mutex> lock(controllerMapMutex_);
+        auto it = controllerMap_.find(displayId);
+        if (it == controllerMap_.end()) {
+            DISPLAY_HILOGI(COMP_SVC, "displayId=%{public}" PRIu64 " not in map, creating dynamically", displayId);
+            it = controllerMap_.emplace(displayId,
+                std::make_shared<ScreenController>(static_cast<uint32_t>(displayId))).first;
+        }
+        controller = it->second;
+    }
+
+    std::lock_guard<ffrt::mutex> lock(controller->GetScreenLock());
+    if (controller->GetState() == state) {
+        DISPLAY_HILOGI(COMP_SVC, "same state=%{public}u, skip", static_cast<uint32_t>(state));
+        return DisplayErrors::ERR_OK;
+    }
+
+    BrightnessManager::Get().SetDisplayState(static_cast<uint32_t>(displayId), state, reason);
+    bool ret = controller->UpdateMultiScreenState(state, reason, screenName);
+    if (!ret) {
+        DISPLAY_HILOGE(COMP_SVC, "[UL_POWER_IVI] undo brightness, UpdateMultiScreenState failed");
+        UndoSetDisplayStateInner(static_cast<uint32_t>(displayId), controller->GetState(), reason);
+        return DisplayErrors::ERR_STATE_CHANGE_FAILED;
+    }
+    NotifyMultiScreenStateChanged(displayId, screenName, state, reason, controller);
+    return DisplayErrors::ERR_OK;
+}
+
+DisplayErrors DisplayPowerMgrService::GetMultiScreenDisplayStateInner(uint64_t displayId, DisplayState& state)
+{
+    DISPLAY_HILOGI(COMP_SVC, "GetMultiScreenDisplayStateInner displayId=%{public}" PRIu64, displayId);
+    if (!Permission::IsSystem()) {
+        DISPLAY_HILOGI(COMP_SVC, "GetMultiScreenDisplayStateInner failed, System permission intercept");
+        state = DisplayState::DISPLAY_UNKNOWN;
+        return DisplayErrors::ERR_SYSTEM_API_DENIED;
+    }
+    if (!Permission::IsNativePermissionGranted("ohos.permission.MULTI_SCREEN_MANAGER")) {
+        DISPLAY_HILOGI(COMP_SVC,
+            "GetMultiScreenDisplayStateInner failed, The caller does not have the permission");
+        state = DisplayState::DISPLAY_UNKNOWN;
+        return DisplayErrors::ERR_PERMISSION_DENIED;
+    }
+    std::shared_ptr<ScreenController> controller;
+    {
+        std::lock_guard<ffrt::mutex> lock(controllerMapMutex_);
+        auto it = controllerMap_.find(displayId);
+        if (it == controllerMap_.end()) {
+            DISPLAY_HILOGI(COMP_SVC, "displayId=%{public}" PRIu64 " not in map, creating dynamically", displayId);
+            it = controllerMap_.emplace(displayId,
+                std::make_shared<ScreenController>(static_cast<uint32_t>(displayId))).first;
+        }
+        controller = it->second;
+    }
+    std::lock_guard<ffrt::mutex> lock(controller->GetScreenLock());
+    state = controller->GetState();
+    return DisplayErrors::ERR_OK;
+}
+
+DisplayErrors DisplayPowerMgrService::GetAllMultiScreenDisplayStateInner(
+    std::map<uint64_t, int32_t>& states)
+{
+    if (!Permission::IsSystem()) {
+        DISPLAY_HILOGI(COMP_SVC, "GetAllMultiScreenDisplayStateInner failed, System permission intercept");
+        return DisplayErrors::ERR_SYSTEM_API_DENIED;
+    }
+    if (!Permission::IsNativePermissionGranted("ohos.permission.MULTI_SCREEN_MANAGER")) {
+        DISPLAY_HILOGI(COMP_SVC,
+            "GetAllMultiScreenDisplayStateInner failed, The caller does not have the permission");
+        return DisplayErrors::ERR_PERMISSION_DENIED;
+    }
+    std::lock_guard<ffrt::mutex> lock(controllerMapMutex_);
+    for (auto& iter : controllerMap_) {
+        states[iter.first] = static_cast<int32_t>(iter.second->GetState());
+    }
+    return DisplayErrors::ERR_OK;
+}
+
+DisplayErrors DisplayPowerMgrService::RegisterMultiScreenDisplayStateCallbackInner(
+    sptr<IMultiScreenDisplayStateCallback> callback, uint64_t displayId)
+{
+    DISPLAY_HILOGI(COMP_SVC, "RegisterMultiScreenDisplayStateCallbackInner displayId=%{public}" PRIu64, displayId);
+    if (!Permission::IsSystem()) {
+        DISPLAY_HILOGI(COMP_SVC, "RegisterMultiScreenDisplayStateCallbackInner failed, System permission intercept");
+        return DisplayErrors::ERR_SYSTEM_API_DENIED;
+    }
+    if (!Permission::IsNativePermissionGranted("ohos.permission.MULTI_SCREEN_MANAGER")) {
+        DISPLAY_HILOGI(COMP_SVC,
+            "RegisterMultiScreenDisplayStateCallbackInner failed, The caller does not have the permission");
+        return DisplayErrors::ERR_PERMISSION_DENIED;
+    }
+    if (callback == nullptr) {
+        DISPLAY_HILOGE(COMP_SVC, "callback is nullptr");
+        return DisplayErrors::ERR_PARAM_INVALID;
+    }
+    return multiScreenCallbackMgr_->Register(callback->AsObject(), displayId)
+        ? DisplayErrors::ERR_OK : DisplayErrors::ERR_REGISTRATION_FAILED;
+}
+
+DisplayErrors DisplayPowerMgrService::UnregisterMultiScreenDisplayStateCallbackInner(
+    sptr<IMultiScreenDisplayStateCallback> callback, uint64_t displayId)
+{
+    DISPLAY_HILOGI(COMP_SVC, "UnregisterMultiScreenDisplayStateCallbackInner displayId=%{public}" PRIu64, displayId);
+    if (!Permission::IsSystem()) {
+        DISPLAY_HILOGI(COMP_SVC, "UnregisterMultiScreenDisplayStateCallbackInner failed, System permission intercept");
+        return DisplayErrors::ERR_SYSTEM_API_DENIED;
+    }
+    if (!Permission::IsNativePermissionGranted("ohos.permission.MULTI_SCREEN_MANAGER")) {
+        DISPLAY_HILOGI(COMP_SVC,
+            "UnregisterMultiScreenDisplayStateCallbackInner failed, The caller does not have the permission");
+        return DisplayErrors::ERR_PERMISSION_DENIED;
+    }
+    if (callback == nullptr) {
+        DISPLAY_HILOGE(COMP_SVC, "callback is nullptr");
+        return DisplayErrors::ERR_PARAM_INVALID;
+    }
+    return multiScreenCallbackMgr_->Unregister(callback->AsObject(), displayId)
+        ? DisplayErrors::ERR_OK : DisplayErrors::ERR_REGISTRATION_FAILED;
+}
+
+void DisplayPowerMgrService::NotifyMultiScreenStateChanged(uint64_t displayId, const std::string& screenName,
+    DisplayState state, uint32_t reason, const std::shared_ptr<ScreenController>& controller)
+{
+    DISPLAY_HILOGI(COMP_SVC,
+        "NotifyMultiScreenStateChanged displayId=%{public}" PRIu64 ", screenName=%{public}s,"
+        " state=%{public}u, reason=%{public}u",
+        displayId, screenName.c_str(), static_cast<uint32_t>(state), reason);
+    if (multiScreenCallbackMgr_ == nullptr) {
+        DISPLAY_HILOGE(COMP_SVC, "multiScreenCallbackMgr_ is nullptr, skip notify");
+        return;
+    }
+
+    multiScreenCallbackMgr_->Notify(displayId, screenName, state, reason);
+    auto [userId, isMainScreen] = GetUserMainScreenInfo(displayId, controller);
+    if (!isMainScreen) {
+        DISPLAY_HILOGI(COMP_SVC, "displayId %{public}" PRIu64 " Not user %{public}d main screen", displayId, userId);
+        return;
+    }
+    multiScreenCallbackMgr_->PublishSystemCommonEvent(userId, state, reason,
+        IsWholeMachineScreenStateChanged(displayId, state));
+}
+
+void DisplayPowerMgrService::OnUserSwitched(int32_t userId, uint64_t displayId)
+{
+    if (multiScreenCallbackMgr_ == nullptr) {
+        DISPLAY_HILOGW(COMP_SVC, "OnUserSwitched multiScreenCallbackMgr_ is nullptr, skip");
+        return;
+    }
+    std::shared_ptr<ScreenController> controller;
+    {
+        std::lock_guard<ffrt::mutex> lock(controllerMapMutex_);
+        auto iter = controllerMap_.find(displayId);
+        if (iter != controllerMap_.end()) {
+            controller = iter->second;
+        }
+    }
+    if (controller == nullptr) {
+        DISPLAY_HILOGI(COMP_SVC,
+            "OnUserSwitched no controller for displayId=%{public}" PRIu64 ", skip", displayId);
+        return;
+    }
+    std::lock_guard<ffrt::mutex> lock(controller->GetScreenLock());
+    DisplayState state = controller->GetState();
+    constexpr uint32_t reason = 0;
+    DISPLAY_HILOGI(COMP_SVC,
+        "OnUserSwitched userId=%{public}d, displayId=%{public}" PRIu64 ", state=%{public}u",
+        userId, displayId, static_cast<uint32_t>(state));
+    multiScreenCallbackMgr_->PublishSystemCommonEvent(userId, state, reason,
+        IsWholeMachineScreenStateChanged(displayId, state));
+}
+
+void DisplayPowerMgrService::PostUserSwitched(int32_t userId, uint64_t displayId)
+{
+    if (queue_ == nullptr) {
+        DISPLAY_HILOGW(COMP_SVC, "PostUserSwitched queue_ is null, skip userId=%{public}d", userId);
+        return;
+    }
+    auto self = DelayedSpSingleton<DisplayPowerMgrService>::GetInstance();
+    queue_->submit([self, userId, displayId]() {
+        if (self != nullptr) {
+            self->OnUserSwitched(userId, displayId);
+        }
+    });
+}
+
+std::pair<int32_t, bool> DisplayPowerMgrService::GetUserMainScreenInfo(
+    uint64_t displayId, const std::shared_ptr<ScreenController>& controller)
+{
+    int32_t userId = INVALID_USER_ID;
+    ErrCode err = AccountSA::OsAccountManager::GetForegroundOsAccountLocalId(
+        static_cast<uint32_t>(displayId), userId);
+    if (err != ERR_OK) {
+        DISPLAY_HILOGI(COMP_SVC,
+            "GetUserMainScreenInfo query failed displayId=%{public}" PRIu64 ", err=%{public}d, skip",
+            displayId, err);
+        return {INVALID_USER_ID, false};
+    }
+
+    uint64_t mainDisplayId = 0;
+    ErrCode errMain = AccountSA::OsAccountManager::GetForegroundOsAccountDisplayId(userId, mainDisplayId);
+    if (errMain != ERR_OK) {
+        DISPLAY_HILOGI(COMP_SVC,
+            "GetUserMainScreenInfo query main display failed userId=%{public}d, err=%{public}d, skip",
+            userId, errMain);
+        return {INVALID_USER_ID, false};
+    }
+    bool isMainScreen = (mainDisplayId == displayId);
+    DISPLAY_HILOGD(COMP_SVC,
+        "GetUserMainScreenInfo displayId=%{public}" PRIu64 ", userId=%{public}d, mainDisplayId=%{public}" PRIu64
+        ", isMainScreen=%{public}d",
+        displayId, userId, mainDisplayId, isMainScreen);
+    return {userId, isMainScreen};
+}
+
+bool DisplayPowerMgrService::IsWholeMachineScreenStateChanged(uint64_t displayId, DisplayState state)
+{
+    std::lock_guard<ffrt::mutex> lock(controllerMapMutex_);
+    bool isNowAnyOn = (state == DisplayState::DISPLAY_ON || state == DisplayState::DISPLAY_DIM);
+
+    for (const auto& iter : controllerMap_) {
+        if (iter.first == displayId) {
+            continue;
+        }
+        auto [userId, isMainScreen] = GetUserMainScreenInfo(iter.first, iter.second);
+        if (!isMainScreen) {
+            continue;
+        }
+        DisplayState s = iter.second->GetState();
+        if (s == DisplayState::DISPLAY_ON || s == DisplayState::DISPLAY_DIM) {
+            isNowAnyOn = true;
+            break;
+        }
+    }
+    bool changed = (isPrevAnyOn_ != isNowAnyOn);
+    DISPLAY_HILOGI(COMP_SVC, "IsWholeMachineScreenStateChanged displayId=%{public}" PRIu64 ", state=%{public}u,"
+        " nowAnyOn=%{public}d, prevAnyOn=%{public}d, changed=%{public}d",
+        displayId, static_cast<uint32_t>(state), isNowAnyOn, isPrevAnyOn_, changed);
+    isPrevAnyOn_ = isNowAnyOn;
+    return changed;
+}
+
+void DisplayPowerMgrService::SetScreenOnBrightness(uint32_t displayId)
+{
+    BrightnessManager::Get().SetScreenOnBrightness(displayId);
+}
+#endif
+
+ErrCode DisplayPowerMgrService::SetMultiScreenDisplayState(uint64_t displayId, const std::string& screenName,
+    uint32_t state, uint32_t reason, int32_t& retCode)
+{
+    DisplayXCollie displayXCollie("DisplayPowerMgrService::SetMultiScreenDisplayState");
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+    DisplayErrors err = SetMultiScreenDisplayStateInner(displayId, screenName,
+        static_cast<DisplayState>(state), reason);
+    retCode = static_cast<int32_t>(err);
+#else
+    retCode = static_cast<int32_t>(DisplayErrors::ERR_OK);
+#endif
+    return ERR_OK;
+}
+
+ErrCode DisplayPowerMgrService::GetMultiScreenDisplayState(uint64_t displayId, int32_t& displayState,
+    int32_t& retCode)
+{
+    DisplayXCollie displayXCollie("DisplayPowerMgrService::GetMultiScreenDisplayState");
+    displayState = static_cast<int32_t>(DisplayState::DISPLAY_UNKNOWN);
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+    DisplayState state = DisplayState::DISPLAY_UNKNOWN;
+    DisplayErrors err = GetMultiScreenDisplayStateInner(displayId, state);
+    displayState = static_cast<int32_t>(state);
+    retCode = static_cast<int32_t>(err);
+#else
+    retCode = static_cast<int32_t>(DisplayErrors::ERR_OK);
+#endif
+    return ERR_OK;
+}
+
+ErrCode DisplayPowerMgrService::GetAllMultiScreenDisplayState(std::map<uint64_t, int32_t>& states,
+    int32_t& retCode)
+{
+    DisplayXCollie displayXCollie("DisplayPowerMgrService::GetAllMultiScreenDisplayState");
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+    DisplayErrors err = GetAllMultiScreenDisplayStateInner(states);
+    retCode = static_cast<int32_t>(err);
+#else
+    retCode = static_cast<int32_t>(DisplayErrors::ERR_OK);
+#endif
+    return ERR_OK;
+}
+
+ErrCode DisplayPowerMgrService::RegisterMultiScreenDisplayStateCallback(
+    const sptr<IMultiScreenDisplayStateCallback>& callback, uint64_t displayId, int32_t& retCode)
+{
+    DisplayXCollie displayXCollie("DisplayPowerMgrService::RegisterMultiScreenDisplayStateCallback");
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+    DisplayErrors err = RegisterMultiScreenDisplayStateCallbackInner(callback, displayId);
+    retCode = static_cast<int32_t>(err);
+#else
+    retCode = static_cast<int32_t>(DisplayErrors::ERR_OK);
+#endif
+    return ERR_OK;
+}
+
+ErrCode DisplayPowerMgrService::UnregisterMultiScreenDisplayStateCallback(
+    const sptr<IMultiScreenDisplayStateCallback>& callback, uint64_t displayId, int32_t& retCode)
+{
+    DisplayXCollie displayXCollie("DisplayPowerMgrService::UnregisterMultiScreenDisplayStateCallback");
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+    DisplayErrors err = UnregisterMultiScreenDisplayStateCallbackInner(callback, displayId);
+    retCode = static_cast<int32_t>(err);
+#else
+    retCode = static_cast<int32_t>(DisplayErrors::ERR_OK);
+#endif
+    return ERR_OK;
 }
 
 void DisplayPowerMgrService::DumpDisplayInfo(std::string& result)
@@ -721,12 +1089,13 @@ void DisplayPowerMgrService::InvokerDeathRecipient::OnRemoteDied(const wptr<IRem
 /**
 * @brief Function to limit maximum screen brightness
 * @param value  The max brightness level that needs to be restricted
+* @param displayId  The id of the display to set max brightness
 * @param mode  0 = default mode, set param value as maxBrightness;
 *               1 = enter testMode, when running unittest set maxBrightness to default value;
 *               2 = exit testMode
 * @return false = set failed; true = set Sucess
 */
-bool DisplayPowerMgrService::SetMaxBrightnessInner(double value, uint32_t mode)
+bool DisplayPowerMgrService::SetMaxBrightnessInner(double value, uint32_t displayId, uint32_t mode)
 {
     if (!Permission::IsSystem()) {
         lastError_ = static_cast<int32_t>(DisplayErrors::ERR_SYSTEM_API_DENIED);
@@ -745,9 +1114,9 @@ bool DisplayPowerMgrService::SetMaxBrightnessInner(double value, uint32_t mode)
     if (isInTestMode_) {
         DISPLAY_HILOGI(COMP_SVC, "in the TestMode SetMaxBrightness to Default Value!");
         double maxBrightness = 1.0;
-        return BrightnessManager::Get().SetMaxBrightness(maxBrightness);
+        return BrightnessManager::Get().SetMaxBrightness(maxBrightness, displayId);
     }
-    return BrightnessManager::Get().SetMaxBrightness(value);
+    return BrightnessManager::Get().SetMaxBrightness(value, displayId);
 }
 
 /**
@@ -823,7 +1192,7 @@ int32_t DisplayPowerMgrService::SetScreenPowerOffStrategyInner(PowerOffStrategy 
     }
     localMutex_.unlock();
     DISPLAY_HILOGI(COMP_SVC, "strategy =%{public}d, reason = %{public}u, CallingPid = %{public}d, uid = %{public}d",
-        strategy, reason, IPCSkeleton::GetCallingPid(), IPCSkeleton::GetCallingUid());
+        strategy, reason, IPCSkeleton::GetCallingPid(), IPCSkeleton::GetCallingAppUid());
     MiscellaneousDisplayPowerStrategy::GetInstance().SetStrategy(strategy, reason);
     return static_cast<int32_t>(DisplayErrors::ERR_OK);
 }
@@ -831,6 +1200,7 @@ int32_t DisplayPowerMgrService::SetScreenPowerOffStrategyInner(PowerOffStrategy 
 
 ErrCode DisplayPowerMgrService::SetScreenDisplayState(uint64_t screenId, uint32_t state, uint32_t reason)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::SetScreenDisplayState");
     if (!Permission::IsSystem()) {
         return static_cast<ErrCode>(DisplayErrors::ERR_SYSTEM_API_DENIED);
@@ -859,6 +1229,7 @@ ErrCode DisplayPowerMgrService::SetScreenDisplayState(uint64_t screenId, uint32_
 
 ErrCode DisplayPowerMgrService::SetDisplayState(uint32_t id, uint32_t state, uint32_t reason, bool& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::SetDisplayState");
     result = SetDisplayStateInner(id, static_cast<DisplayState>(state), reason);
     return ERR_OK;
@@ -866,6 +1237,7 @@ ErrCode DisplayPowerMgrService::SetDisplayState(uint32_t id, uint32_t state, uin
 
 ErrCode DisplayPowerMgrService::GetDisplayState(uint32_t id, int32_t& displayState)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::GetDisplayState");
     displayState = static_cast<int32_t>(GetDisplayStateInner(id));
     return ERR_OK;
@@ -873,6 +1245,7 @@ ErrCode DisplayPowerMgrService::GetDisplayState(uint32_t id, int32_t& displaySta
 
 ErrCode DisplayPowerMgrService::GetDisplayIds(std::vector<uint32_t>& ids)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::GetDisplayIds");
     auto idsTemp = GetDisplayIdsInner();
     ids = std::move(idsTemp);
@@ -881,14 +1254,40 @@ ErrCode DisplayPowerMgrService::GetDisplayIds(std::vector<uint32_t>& ids)
 
 ErrCode DisplayPowerMgrService::GetMainDisplayId(uint32_t& id)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::GetMainDisplayId");
     id = GetMainDisplayIdInner();
+    return ERR_OK;
+}
+
+ErrCode DisplayPowerMgrService::SetForcedBrightness(double value, uint32_t displayId, uint32_t duration,
+    BrightnessValueType valueType, bool& result)
+{
+    NoCoroutineSwitchGuard threadIdGuard;
+    DisplayXCollie displayXCollie("DisplayPowerMgrService::SetForcedBrightness");
+    if (!Permission::IsSystem()) {
+        lastError_ = static_cast<int32_t>(DisplayErrors::ERR_SYSTEM_API_DENIED);
+        return static_cast<ErrCode>(DisplayErrors::ERR_SYSTEM_API_DENIED);
+    }
+    int MAX_NITS = 1000 * 1000;
+    CHECK_PARAM_WITH_RET(value, -1 * MAX_NITS, MAX_NITS, false);
+    CHECK_PARAM_DURATION_WITH_RET(duration, static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID));
+    DISPLAY_HILOGI(COMP_SVC, "SetForcedBrightness value=%{public}.2f, duration=%{public}u, valueType=%{public}d",
+        value, duration, static_cast<int>(valueType));
+    if (valueType < BrightnessValueType::DEFAULT || valueType >= BrightnessValueType::MAX) {
+        DISPLAY_HILOGE(COMP_SVC, "SetForcedBrightness: invalid valueType=%{public}d",
+            static_cast<int>(valueType));
+        lastError_ = static_cast<int32_t>(DisplayErrors::ERR_PARAM_INVALID);
+        return static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID);
+    }
+    result = BrightnessManager::Get().SetForcedBrightness(value, duration, valueType, displayId);
     return ERR_OK;
 }
 
 ErrCode DisplayPowerMgrService::SetBrightness(uint32_t value, uint32_t displayId, bool continuous, bool& result,
     int32_t& displayError)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::SetBrightness");
     result = SetBrightnessInner(value, displayId, continuous);
     displayError = static_cast<int32_t>(GetError());
@@ -897,6 +1296,7 @@ ErrCode DisplayPowerMgrService::SetBrightness(uint32_t value, uint32_t displayId
 
 ErrCode DisplayPowerMgrService::DiscountBrightness(double discount, uint32_t displayId, bool& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::DiscountBrightness");
     result = DiscountBrightnessInner(discount, displayId);
     return ERR_OK;
@@ -905,6 +1305,7 @@ ErrCode DisplayPowerMgrService::DiscountBrightness(double discount, uint32_t dis
 ErrCode DisplayPowerMgrService::OverrideBrightness(uint32_t brightness, uint32_t displayId, uint32_t duration,
     bool& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::OverrideBrightness");
     result = OverrideBrightnessInner(brightness, displayId, duration);
     return ERR_OK;
@@ -912,6 +1313,7 @@ ErrCode DisplayPowerMgrService::OverrideBrightness(uint32_t brightness, uint32_t
 
 ErrCode DisplayPowerMgrService::OverrideDisplayOffDelay(uint32_t delayMs, bool& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::OverrideDisplayOffDelay");
     result = OverrideDisplayOffDelayInner(delayMs);
     return ERR_OK;
@@ -919,6 +1321,7 @@ ErrCode DisplayPowerMgrService::OverrideDisplayOffDelay(uint32_t delayMs, bool& 
 
 ErrCode DisplayPowerMgrService::RestoreBrightness(uint32_t displayId, uint32_t duration, bool& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::RestoreBrightness");
     result = RestoreBrightnessInner(displayId, duration);
     return ERR_OK;
@@ -926,6 +1329,7 @@ ErrCode DisplayPowerMgrService::RestoreBrightness(uint32_t displayId, uint32_t d
 
 ErrCode DisplayPowerMgrService::GetBrightness(uint32_t displayId, uint32_t& brightness)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::GetBrightness");
     brightness = GetBrightnessInner(displayId);
     return ERR_OK;
@@ -933,6 +1337,7 @@ ErrCode DisplayPowerMgrService::GetBrightness(uint32_t displayId, uint32_t& brig
 
 ErrCode DisplayPowerMgrService::GetDefaultBrightness(uint32_t& defaultBrightness)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::GetDefaultBrightness");
     defaultBrightness = GetDefaultBrightnessInner();
     return ERR_OK;
@@ -940,6 +1345,7 @@ ErrCode DisplayPowerMgrService::GetDefaultBrightness(uint32_t& defaultBrightness
 
 ErrCode DisplayPowerMgrService::GetMaxBrightness(uint32_t& maxBrightness)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::GetMaxBrightness");
     maxBrightness = GetMaxBrightnessInner();
     return ERR_OK;
@@ -947,6 +1353,7 @@ ErrCode DisplayPowerMgrService::GetMaxBrightness(uint32_t& maxBrightness)
 
 ErrCode DisplayPowerMgrService::GetMinBrightness(uint32_t& minBrightness)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::GetMinBrightness");
     minBrightness = GetMinBrightnessInner();
     return ERR_OK;
@@ -954,27 +1361,31 @@ ErrCode DisplayPowerMgrService::GetMinBrightness(uint32_t& minBrightness)
 
 ErrCode DisplayPowerMgrService::AdjustBrightness(uint32_t id, int32_t value, uint32_t duration, bool& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::AdjustBrightness");
     result = AdjustBrightnessInner(id, value, duration);
     return ERR_OK;
 }
 
-ErrCode DisplayPowerMgrService::AutoAdjustBrightness(bool enable, bool& result)
+ErrCode DisplayPowerMgrService::AutoAdjustBrightness(bool enable, uint32_t displayId, bool& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::AutoAdjustBrightness");
-    result = AutoAdjustBrightnessInner(enable, true);
+    result = AutoAdjustBrightnessInner(enable, true, displayId);
     return ERR_OK;
 }
 
-ErrCode DisplayPowerMgrService::IsAutoAdjustBrightness(bool& result)
+ErrCode DisplayPowerMgrService::IsAutoAdjustBrightness(uint32_t displayId, bool& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::IsAutoAdjustBrightness");
-    result = IsAutoAdjustBrightnessInner();
+    result = IsAutoAdjustBrightnessInner(displayId);
     return ERR_OK;
 }
 
 ErrCode DisplayPowerMgrService::RegisterCallback(const sptr<IDisplayPowerCallback>& callback, bool& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::RegisterCallback");
     result = RegisterCallbackInner(callback);
     return ERR_OK;
@@ -982,6 +1393,7 @@ ErrCode DisplayPowerMgrService::RegisterCallback(const sptr<IDisplayPowerCallbac
 
 ErrCode DisplayPowerMgrService::BoostBrightness(int32_t timeoutMs, uint32_t displayId, bool& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::BoostBrightness");
     result = BoostBrightnessInner(timeoutMs, displayId);
     return ERR_OK;
@@ -989,6 +1401,7 @@ ErrCode DisplayPowerMgrService::BoostBrightness(int32_t timeoutMs, uint32_t disp
 
 ErrCode DisplayPowerMgrService::CancelBoostBrightness(uint32_t displayId, bool& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::CancelBoostBrightness");
     result = CancelBoostBrightnessInner(displayId);
     return ERR_OK;
@@ -996,6 +1409,7 @@ ErrCode DisplayPowerMgrService::CancelBoostBrightness(uint32_t displayId, bool& 
 
 ErrCode DisplayPowerMgrService::GetDeviceBrightness(uint32_t displayId, bool useHbm, uint32_t& deviceBrightness)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::GetDeviceBrightness");
     deviceBrightness = GetDeviceBrightnessInner(displayId, useHbm);
     return ERR_OK;
@@ -1003,6 +1417,7 @@ ErrCode DisplayPowerMgrService::GetDeviceBrightness(uint32_t displayId, bool use
 
 ErrCode DisplayPowerMgrService::SetCoordinated(bool coordinated, uint32_t displayId, bool& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::SetCoordinated");
     result = SetCoordinatedInner(coordinated, displayId);
     return ERR_OK;
@@ -1011,15 +1426,18 @@ ErrCode DisplayPowerMgrService::SetCoordinated(bool coordinated, uint32_t displa
 ErrCode DisplayPowerMgrService::SetLightBrightnessThreshold(const std::vector<int32_t>& threshold,
     const sptr<IDisplayBrightnessCallback>& callback, uint32_t& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::SetLightBrightnessThreshold");
     result = SetLightBrightnessThresholdInner(threshold, callback);
     return ERR_OK;
 }
 
-ErrCode DisplayPowerMgrService::SetMaxBrightness(double value, uint32_t mode, bool& result, int32_t& displayError)
+ErrCode DisplayPowerMgrService::SetMaxBrightness(double value, uint32_t displayId, uint32_t mode, bool& result,
+    int32_t& displayError)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::SetMaxBrightness");
-    result = SetMaxBrightnessInner(value, mode);
+    result = SetMaxBrightnessInner(value, displayId, mode);
     displayError = static_cast<int32_t>(GetError());
     return ERR_OK;
 }
@@ -1027,6 +1445,7 @@ ErrCode DisplayPowerMgrService::SetMaxBrightness(double value, uint32_t mode, bo
 ErrCode DisplayPowerMgrService::SetMaxBrightnessNit(uint32_t maxNit, uint32_t mode, bool& result,
     int32_t& displayError)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::SetMaxBrightnessNit");
     result = SetMaxBrightnessNitInner(maxNit, mode);
     displayError = static_cast<int32_t>(GetError());
@@ -1035,39 +1454,66 @@ ErrCode DisplayPowerMgrService::SetMaxBrightnessNit(uint32_t maxNit, uint32_t mo
 
 ErrCode DisplayPowerMgrService::SetScreenOnBrightness(bool& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::SetScreenOnBrightness");
     result = SetScreenOnBrightnessInner();
     return ERR_OK;
 }
 
-ErrCode DisplayPowerMgrService::IsScreenOnStrengthen(bool& result)
+ErrCode DisplayPowerMgrService::UpdateScreenPowerState(bool isScreenOn, bool& result)
 {
-    DisplayXCollie displayXCollie("DisplayPowerMgrService::IsScreenOnStrengthen");
-    result = IsScreenOnStrengthenInner();
+    NoCoroutineSwitchGuard threadIdGuard;
+    DisplayXCollie displayXCollie("DisplayPowerMgrService::UpdateScreenPowerState");
+    if (!Permission::IsSystem()) {
+        return static_cast<ErrCode>(DisplayErrors::ERR_SYSTEM_API_DENIED);
+    }
+    result = UpdateScreenPowerStateInner(isScreenOn);
     return ERR_OK;
 }
 
 ErrCode DisplayPowerMgrService::NotifyScreenPowerStatus(uint32_t displayId, uint32_t displayPowerStatus,
     int32_t& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::NotifyScreenPowerStatus");
     result = NotifyScreenPowerStatusInner(displayId, displayPowerStatus);
     return ERR_OK;
 }
 
-ErrCode DisplayPowerMgrService::WaitDimmingDone()
+ErrCode DisplayPowerMgrService::WaitDimmingDone(uint32_t displayId)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::WaitDimmingDone");
     if (!Permission::IsSystem()) {
         lastError_ = static_cast<int32_t>(DisplayErrors::ERR_SYSTEM_API_DENIED);
         return static_cast<ErrCode>(DisplayErrors::ERR_SYSTEM_API_DENIED);
     }
-    BrightnessManager::Get().WaitDimmingDone();
+    BrightnessManager::Get().WaitDimmingDone(displayId);
+    return ERR_OK;
+}
+
+ErrCode DisplayPowerMgrService::GetFeatureSupport(BrightnessFeatureType feature, bool& result)
+{
+    NoCoroutineSwitchGuard threadIdGuard;
+    DisplayXCollie displayXCollie("DisplayPowerMgrService::GetFeatureSupport");
+    if (!Permission::IsSystem()) {
+        lastError_ = static_cast<int32_t>(DisplayErrors::ERR_SYSTEM_API_DENIED);
+        return static_cast<ErrCode>(DisplayErrors::ERR_SYSTEM_API_DENIED);
+    }
+    DISPLAY_HILOGI(COMP_SVC, "GetFeatureSupport feature=%{public}d", static_cast<int>(feature));
+    if (feature < BrightnessFeatureType::DEFAULT || feature >= BrightnessFeatureType::MAX) {
+        DISPLAY_HILOGE(COMP_SVC, "GetFeatureSupport: invalid feature=%{public}d",
+            static_cast<int>(feature));
+        lastError_ = static_cast<int32_t>(DisplayErrors::ERR_PARAM_INVALID);
+        return static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID);
+    }
+    result = BrightnessManager::Get().GetFeatureSupport(feature);
     return ERR_OK;
 }
 
 ErrCode DisplayPowerMgrService::RunJsonCommand(const std::string& request, std::string& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::RunJsonCommand");
     if (!Permission::IsSystem()) {
         lastError_ = static_cast<int32_t>(DisplayErrors::ERR_SYSTEM_API_DENIED);
@@ -1089,8 +1535,9 @@ std::string DisplayPowerMgrService::GetCallerIdWithPid(const std::string& caller
 
 ErrCode DisplayPowerMgrService::RegisterDataChangeListener(const sptr<IDisplayBrightnessListener>& listener,
     DisplayDataChangeListenerType listenerType, const std::string& callerId, const std::string& params,
-    int32_t& result)
+    uint32_t displayId, int32_t& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::RegisterDataChangeListener");
     if (!Permission::IsSystem()) {
         lastError_ = static_cast<int32_t>(DisplayErrors::ERR_SYSTEM_API_DENIED);
@@ -1103,13 +1550,20 @@ ErrCode DisplayPowerMgrService::RegisterDataChangeListener(const sptr<IDisplayBr
         return static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID);
     }
     auto id = GetCallerIdWithPid(callerId);
-    result = BrightnessManager::Get().RegisterDataChangeListener(listener, listenerType, id, params);
+    if (listenerType < DisplayDataChangeListenerType::DEFAULT || listenerType >= DisplayDataChangeListenerType::MAX) {
+        DISPLAY_HILOGE(COMP_SVC, "RegisterDataChangeListener: invalid listenerType=%{public}d",
+            static_cast<int>(listenerType));
+        lastError_ = static_cast<int32_t>(DisplayErrors::ERR_PARAM_INVALID);
+        return static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID);
+    }
+    result = BrightnessManager::Get().RegisterDataChangeListener(listener, listenerType, id, params, displayId);
     return ERR_OK;
 }
 
 ErrCode DisplayPowerMgrService::UnregisterDataChangeListener(
-    DisplayDataChangeListenerType listenerType, const std::string& callerId, int32_t& result)
+    DisplayDataChangeListenerType listenerType, const std::string& callerId, uint32_t displayId, int32_t& result)
 {
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::UnregisterDataChangeListener");
     if (!Permission::IsSystem()) {
         lastError_ = static_cast<int32_t>(DisplayErrors::ERR_SYSTEM_API_DENIED);
@@ -1120,7 +1574,14 @@ ErrCode DisplayPowerMgrService::UnregisterDataChangeListener(
         lastError_ = static_cast<int32_t>(DisplayErrors::ERR_PARAM_INVALID);
         return static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID);
     }
-    result = BrightnessManager::Get().UnregisterDataChangeListener(listenerType, GetCallerIdWithPid(callerId));
+    if (listenerType < DisplayDataChangeListenerType::DEFAULT || listenerType >= DisplayDataChangeListenerType::MAX) {
+        DISPLAY_HILOGE(COMP_SVC, "UnregisterDataChangeListener: invalid listenerType=%{public}d",
+            static_cast<int>(listenerType));
+        lastError_ = static_cast<int32_t>(DisplayErrors::ERR_PARAM_INVALID);
+        return static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID);
+    }
+    result = BrightnessManager::Get().UnregisterDataChangeListener(listenerType, GetCallerIdWithPid(callerId),
+        displayId);
     return ERR_OK;
 }
 
@@ -1128,10 +1589,38 @@ ErrCode DisplayPowerMgrService::SetScreenPowerOffStrategy(uint32_t strategy, uin
     const sptr<IRemoteObject>& token, int32_t& result)
 {
 #ifdef ENABLE_SCREEN_POWER_OFF_STRATEGY
+    NoCoroutineSwitchGuard threadIdGuard;
     DisplayXCollie displayXCollie("DisplayPowerMgrService::SpecificScreenPowerStrategy");
     result = SetScreenPowerOffStrategyInner(static_cast<PowerOffStrategy>(strategy),
         static_cast<PowerMgr::StateChangeReason>(reason), token);
 #endif
+    return ERR_OK;
+}
+
+ErrCode DisplayPowerMgrService::SetSceneMode(uint32_t id, SceneModeType type, bool enable, bool& result)
+{
+    NoCoroutineSwitchGuard threadIdGuard;
+    DisplayXCollie displayXCollie("DisplayPowerMgrService::SetSceneMode");
+    if (!Permission::IsSystem()) {
+        result = false;
+        lastError_ = static_cast<int32_t>(DisplayErrors::ERR_SYSTEM_API_DENIED);
+        return static_cast<ErrCode>(DisplayErrors::ERR_SYSTEM_API_DENIED);
+    }
+    if (type < SceneModeType::DEFAULT || type >= SceneModeType::MAX) {
+        DISPLAY_HILOGE(COMP_SVC, "SetSceneMode: invalid type=%{public}d", static_cast<int>(type));
+        result = false;
+        lastError_ = static_cast<int32_t>(DisplayErrors::ERR_PARAM_INVALID);
+        return static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID);
+    }
+    DISPLAY_HILOGI(COMP_SVC, "SetSceneMode id=%{public}u type=%{public}d enable=%{public}d",
+        id, static_cast<int>(type), enable);
+    auto iterator = controllerMap_.find(id);
+    if (iterator == controllerMap_.end()) {
+        result = false;
+        lastError_ = static_cast<int32_t>(DisplayErrors::ERR_PARAM_INVALID);
+        return static_cast<ErrCode>(DisplayErrors::ERR_PARAM_INVALID);
+    }
+    result = BrightnessManager::Get().SetSceneMode(type, enable);
     return ERR_OK;
 }
 } // namespace DisplayPowerMgr

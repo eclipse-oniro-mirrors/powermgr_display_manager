@@ -41,7 +41,6 @@ set_defaults("ohos_unittest") {
     "ability_runtime:ability_manager",
     "cJSON:cjson",
     "c_utils:utils",
-    "common_event_service:cesfwk_innerkits",
     "data_share:datashare_consumer",
     "eventhandler:libeventhandler",
     "ffrt:libffrt",
@@ -73,11 +72,31 @@ ohos_unittest("brightness_manager_ext_test") {
     external_deps += [ "hisysevent:libhisysevent" ]
   }
 
-  defines += [ "private=public" ]
+  defines += [
+    "protected=public",
+    "private=public",
+  ]
 }
 
 ohos_unittest("brightness_manager_test") {
-  sources = [ "./src/brightness_manager_test.cpp" ]
+  sources = [
+    "./src/brightness_manager_test.cpp",
+    "./src/mock_brightness_manager_interface.cpp",
+  ]
+
+  include_dirs = [ "./include/" ]
+
+  defines += [
+    "protected=public",
+    "private=public",
+  ]
+
+  if (display_manager_feature_multi_screen_state) {
+    defines += [ "DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE" ]
+  }
+  if (display_manager_feature_brightnessext != "") {
+    defines += [ "OHOS_BUILD_ENABLE_BRIGHTNESS_WRAPPER" ]
+  }
 
   deps += [ "${brightnessmgr_root_path}:brightness_manager" ]
 }
@@ -90,18 +109,32 @@ ohos_unittest("brightness_light_lux_buffer_test") {
 
   include_dirs = [ "../../include/" ]
 
-  defines += [ "DISPLAYMGR_GTEST" ]
+  defines += [
+    "DISPLAYMGR_GTEST",
+    "protected=public",
+    "private=public",
+  ]
   deps += [ "${brightnessmgr_root_path}:brightness_manager" ]
 }
 
 ohos_unittest("brightness_service_test") {
   sources = [ "./src/brightness_service_test.cpp" ]
 
+  defines += [
+    "protected=public",
+    "private=public",
+  ]
+
   deps += [ "${brightnessmgr_root_path}:brightness_manager" ]
 }
 
 ohos_unittest("brightness_service_advanced_test") {
   sources = [ "./src/brightness_service_advanced_test.cpp" ]
+
+  defines += [
+    "protected=public",
+    "private=public",
+  ]
 
   deps += [ "${brightnessmgr_root_path}:brightness_manager" ]
 }

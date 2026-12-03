@@ -22,21 +22,21 @@
     "features": [
       "display_manager_feature_brightnessext",
       "display_manager_feature_poweroff_strategy",
-      "display_manager_feature_support_display_cli"
+      "display_manager_feature_support_display_cli",
+      "display_manager_feature_multi_screen_state"
     ],
-    "adapted_system_type": [
-      "standard"
-    ],
+    "adapted_system_type": [ "standard" ],
     "rom": "1024KB",
     "ram": "2048KB",
     "hisysevent_config": [
-      "//base/powermgr/display_manager/displaymanager.yaml"
+        "//base/powermgr/display_manager/displaymanager.yaml"
     ],
     "deps": {
       "components": [
         "ability_base",
         "ability_runtime",
         "cJSON",
+        "common_event_service",
         "c_utils",
         "data_share",
         "ets_frontend",
@@ -50,15 +50,19 @@
         "hilog",
         "ipc",
         "image_framework",
+        "libuv",
         "napi",
+        "node",
+        "os_account",
         "power_manager",
         "runtime_core",
         "safwk",
         "samgr",
         "sensor",
         "skia",
-        "window_manager"
-      ]
+        "window_manager",
+        "taihe_ffi_gen"
+    ]
     },
     "build": {
       "group_type": {
@@ -90,7 +94,6 @@
         "//base/powermgr/display_manager/state_manager/test:displaymgr_fuzztest",
         "//base/powermgr/display_manager/state_manager/test:systemtest",
         "//base/powermgr/display_manager/brightness_manager/test:brightness_manager_test",
-        "//base/powermgr/display_manager/state_manager/frameworks/ets/taihe:display_manager_taihe_test",
         "//base/powermgr/display_manager/test/fuzztest/lightluxmanagercoverage_fuzzer:fuzztest",
         "//base/powermgr/display_manager/test/fuzztest/calculationmanagercoverage_fuzzer:fuzztest",
         "//base/powermgr/display_manager/tools/ohos-displayManager:ohos-displayManager-cli-test"

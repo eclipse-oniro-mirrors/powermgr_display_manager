@@ -18,12 +18,17 @@
 
 #include <atomic>
 #include <iremote_object.h>
+#include <map>
 #include <singleton.h>
+#include <utility>
 #include <vector>
 
 #include "display_power_info.h"
 #include "idisplay_power_callback.h"
 #include "idisplay_power_mgr.h"
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+#include "imulti_screen_display_state_callback.h"
+#endif
 #include "power_state_machine_info.h"
 #include "display_mgr_errors.h"
 
@@ -43,8 +48,10 @@ public:
     DisplayState GetDisplayState(uint32_t id = 0);
     std::vector<uint32_t> GetDisplayIds();
     int32_t GetMainDisplayId();
+    bool SetForcedBrightness(double value, uint32_t displayId = 0, uint32_t duration = 500,
+        BrightnessValueType valueType = BrightnessValueType::RELATIVE_TO_CURRENT_RANGE);
     bool SetBrightness(uint32_t value, uint32_t displayId = 0, bool continuous = false);
-    bool SetMaxBrightness(double value, uint32_t enterTestMode = 0);
+    bool SetMaxBrightness(double value, uint32_t displayId = 0, uint32_t enterTestMode = 0);
     bool SetMaxBrightnessNit(uint32_t maxNit, uint32_t enterTestMode = 0);
     bool DiscountBrightness(double discount, uint32_t displayId = 0);
     bool OverrideBrightness(uint32_t value, uint32_t displayId = 0, uint32_t duration = 500);
@@ -55,28 +62,76 @@ public:
     uint32_t GetMaxBrightness();
     uint32_t GetMinBrightness();
     bool AdjustBrightness(uint32_t value, uint32_t duration, uint32_t id = 0);
-    bool AutoAdjustBrightness(bool enable);
-    bool IsAutoAdjustBrightness();
+    bool AutoAdjustBrightness(bool enable, uint32_t displayId = 0);
+    bool IsAutoAdjustBrightness(uint32_t displayId = 0);
     bool SetScreenOnBrightness();
-    bool IsScreenOnStrengthen();
+    bool UpdateScreenPowerState(bool isScreenOn);
     bool RegisterCallback(sptr<IDisplayPowerCallback> callback);
     bool BoostBrightness(int32_t timeoutMs, uint32_t displayId = 0);
     bool CancelBoostBrightness(uint32_t displayId = 0);
     uint32_t GetDeviceBrightness(uint32_t displayId = 0, bool useHbm = false);
-    void WaitDimmingDone();
+    void WaitDimmingDone(uint32_t displayId = 0);
+    bool GetFeatureSupport(BrightnessFeatureType feature);
     bool SetCoordinated(bool coordinated, uint32_t displayId = 0);
     std::string RunJsonCommand(const std::string& request);
     // Registers a brightness data change listener. Returns 0 on success.
     // Both callerId (for server-side deduplication) and params (a JSON string) are optional.
     int32_t RegisterDataChangeListener(const sptr<IDisplayBrightnessListener>& listener,
-        DisplayDataChangeListenerType listenerType, const std::string& callerId = "", const std::string& params = "");
+        DisplayDataChangeListenerType listenerType, const std::string& callerId = "",
+        const std::string& params = "", uint32_t displayId = 0);
     int32_t UnregisterDataChangeListener(
-        DisplayDataChangeListenerType listenerType, const std::string& callerId = "");
+        DisplayDataChangeListenerType listenerType, const std::string& callerId = "", uint32_t displayId = 0);
     uint32_t SetLightBrightnessThreshold(std::vector<int32_t> threshold, sptr<IDisplayBrightnessCallback> callback);
     DisplayErrors GetError();
     int NotifyBrightnessManagerScreenPowerStatus(uint32_t displayId, uint32_t status);
     DisplayErrors SetScreenPowerOffStrategy(PowerOffStrategy strategy, PowerMgr::StateChangeReason reason =
         PowerMgr::StateChangeReason::STATE_CHANGE_REASON_UNKNOWN);
+    bool SetSceneMode(uint32_t id, SceneModeType type, bool enable);
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+    /**
+     * @brief Set the display state of a specific screen.
+     * The caller must pass a valid displayId and the corresponding screenName.
+     *
+     * @param displayId Logical display ID. Fail when no corresponding physical screen exists.
+     * @param screenName Screen name. Max length 100.
+     * @param state Target state. Only DISPLAY_ON and DISPLAY_OFF are supported.
+     * @param reason Reason for the state change. Default STATE_CHANGE_REASON_DEFAULT.
+     */
+    DisplayErrors SetMultiScreenDisplayState(uint64_t displayId, const std::string& screenName, DisplayState state,
+        MultiScreenStateChangeReason reason = MultiScreenStateChangeReason::STATE_CHANGE_REASON_DEFAULT);
+    /**
+     * @brief Get the current display state of a specific screen.
+     *
+     * @param displayId Logical display ID.
+     * @param state [out] Current display state. DISPLAY_UNKNOWN if not found.
+     */
+    DisplayErrors GetMultiScreenDisplayState(uint64_t displayId, DisplayState& state);
+    /**
+     * @brief Get the display state of all screens in one call.
+     *
+     * @return A vector of {displayId, DisplayState} pairs for all known screens. Empty on failure
+     *         (e.g. proxy unavailable); call GetError() for the last error code.
+     */
+    std::vector<std::pair<uint64_t, DisplayState>> GetAllMultiScreenDisplayState();
+    /**
+     * @brief Register the callback for display state change of specific screen(s).
+     *
+     * @param callback Callback object implementing OnMultiScreenDisplayStateChanged. Must not be nullptr.
+     * @param displayId Logical display ID. DISPLAY_ID_ALL (UINT64_MAX) means subscribing to all screens,
+     *                 a specific ID means subscribing to that screen only. Default DISPLAY_ID_ALL.
+     */
+    DisplayErrors RegisterMultiScreenDisplayStateCallback(sptr<IMultiScreenDisplayStateCallback> callback,
+        uint64_t displayId = DISPLAY_ID_ALL);
+    /**
+     * @brief Unregister the callback for display state change.
+     *
+     * @param callback Previously registered callback object. Must not be nullptr.
+     * @param displayId Logical display ID. DISPLAY_ID_ALL (UINT64_MAX) means removing all screens registered by this
+     *                 callback, a specific ID means removing that screen only. Default DISPLAY_ID_ALL.
+     */
+    DisplayErrors UnregisterMultiScreenDisplayStateCallback(sptr<IMultiScreenDisplayStateCallback> callback,
+        uint64_t displayId = DISPLAY_ID_ALL);
+#endif
 
 #ifndef DISPLAY_SERVICE_DEATH_UT
 private:

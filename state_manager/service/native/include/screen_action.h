@@ -38,7 +38,7 @@ public:
     static std::vector<uint32_t> GetAllDisplayId();
 
     uint32_t GetDisplayId();
-    DisplayState GetDisplayState(bool byId = false);
+    DisplayState GetDisplayState();
     void WriteHiSysEvent(DisplayState state, int32_t beginTimeMs);
     bool SetDisplayState(DisplayState state, const std::function<void(DisplayState)>& callback);
     bool SetDisplayPower(DisplayState state, uint32_t reason);
@@ -46,6 +46,15 @@ public:
     bool SetBrightness(uint32_t value);
     void SetCoordinated(bool coordinated);
     bool EnableSkipSetDisplayState(uint32_t reason);
+
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+    bool MultiScreenWakeUpBegin(uint32_t reason);
+    bool MultiScreenSuspendBegin(uint32_t reason);
+    bool MultiScreenSetDisplayState(DisplayState state);
+    bool MultiScreenSetScreenPower(DisplayState state, uint32_t reason);
+    bool MultiScreenWakeUpEnd();
+    bool MultiScreenSuspendEnd();
+#endif
 
 private:
     static constexpr uint32_t DEFAULT_DISPLAY_ID = 0;

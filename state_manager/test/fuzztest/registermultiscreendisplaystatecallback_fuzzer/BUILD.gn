@@ -13,13 +13,15 @@
 
 import("//build/test.gni")
 import("../../../../displaymgr.gni")
+import("../displaymgr_fuzztest.gni")
 
 module_output_path = "display_manager/display_state_manager"
 
 ##############################fuzztest##########################################
-ohos_fuzztest("IsScreenOnStrengthenFuzzTest") {
+ohos_fuzztest("RegisterMultiScreenDisplayStateCallbackFuzzTest") {
   module_out_path = module_output_path
-  fuzz_config_file = "${displaymgr_root_path}/test/fuzztest/isscreenonstrengthen_fuzzer"
+  fuzz_config_file =
+      "${displaymgr_root_path}/test/fuzztest/registermultiscreendisplaystatecallback_fuzzer"
 
   include_dirs = [
     "./",
@@ -60,7 +62,7 @@ ohos_fuzztest("IsScreenOnStrengthenFuzzTest") {
     "${displaymgr_root_path}/service/native/src/screen_controller.cpp",
     "${displaymgr_utils_path}/native/src/display_xcollie.cpp",
     "../display_utils/display_fuzzer.cpp",
-    "./isscreenonstrengthen_fuzzer_test.cpp",
+    "./registermultiscreendisplaystatecallback_fuzzer_test.cpp",
   ]
 
   external_deps = [ "power_manager:power_permission" ]
@@ -70,7 +72,6 @@ ohos_fuzztest("IsScreenOnStrengthenFuzzTest") {
     "ability_runtime:ability_manager",
     "cJSON:cjson",
     "c_utils:utils",
-    "common_event_service:cesfwk_innerkits",
     "data_share:datashare_common",
     "data_share:datashare_consumer",
     "eventhandler:libeventhandler",
@@ -99,6 +100,9 @@ ohos_fuzztest("IsScreenOnStrengthenFuzzTest") {
   if (use_clang_coverage) {
     defines += [ "FUZZ_COV_TEST" ]
   }
+  defines += displaymgr_fuzz_defines
+  external_deps += displaymgr_fuzz_external_deps
+  sources += displaymgr_fuzz_sources
   if (display_manager_feature_poweroff_strategy) {
     sources += [
       "${displaymgr_root_path}/service/native/src/miscellaneous_display_power_strategy.cpp",

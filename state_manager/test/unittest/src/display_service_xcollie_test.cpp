@@ -12,10 +12,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifdef GTEST
-#define private   public
-#define protected public
-#endif
 #include "display_service_xcollie_test.h"
 
 #include "display_log.h"

@@ -12,10 +12,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifdef GTEST
-#define private   public
-#define protected public
-#endif
 #include "display_power_mgr_service_test.h"
 
 #include <iservice_registry.h>

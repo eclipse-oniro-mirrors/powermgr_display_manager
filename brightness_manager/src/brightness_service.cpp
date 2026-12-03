@@ -97,9 +97,11 @@ BrightnessService& BrightnessService::Get()
     return brightnessManager;
 }
 
-void BrightnessService::Init(uint32_t defaultMax, uint32_t defaultMin)
+void BrightnessService::Init(uint32_t defaultMax, uint32_t defaultMin, uint32_t displayId)
 {
-    std::call_once(mInitCallFlag, [defaultMax, defaultMin, this] {
+    std::call_once(mInitCallFlag, [defaultMax, defaultMin, displayId, this] {
+        SetDisplayId(displayId);
+        DISPLAY_HILOGI(FEAT_BRIGHTNESS, "BrightnessService::Init displayId=%{public}u", displayId);
         queue_ = std::make_shared<FFRTQueue> ("brightness_manager");
         if (queue_ == nullptr) {
             return;
@@ -142,6 +144,14 @@ void BrightnessService::DeInit()
     }
 
     mDimming->Reset();
+}
+
+void BrightnessService::ProcessOnFirstBooted()
+{
+    uint32_t brightness = GetBrightness();
+    DISPLAY_HILOGI(FEAT_BRIGHTNESS, "ProcessOnFirstBooted displayId=%{public}u, brightness=%{public}u, "\
+        "state=%{public}d", mDisplayId, brightness, static_cast<int32_t>(mState));
+    SetBrightness(brightness, 0, false);
 }
 
 void BrightnessService::FoldStatusLisener::OnFoldStatusChanged(Rosen::FoldStatus foldStatus)
@@ -303,6 +313,15 @@ void BrightnessService::DimmingCallbackImpl::OnEnd()
 void BrightnessService::DimmingCallbackImpl::DiscountBrightness(double discount)
 {
     mDiscount = discount;
+}
+
+bool BrightnessService::GetFeatureSupport(BrightnessFeatureType feature)
+{
+    if (feature < BrightnessFeatureType::DEFAULT || feature >= BrightnessFeatureType::MAX) {
+        DISPLAY_HILOGE(FEAT_BRIGHTNESS, "GetFeatureSupport invalid feature: %{public}d", feature);
+        return false;
+    }
+    return false; // not support by default
 }
 
 void BrightnessService::SetDisplayState(uint32_t id, DisplayState state)
@@ -707,6 +726,20 @@ uint32_t BrightnessService::GetBrightnessLevel(float lux)
 uint32_t BrightnessService::GetBrightnessHighLevel(uint32_t level)
 {
     return level;
+}
+
+bool BrightnessService::SetForcedBrightness(double value, uint32_t duration, BrightnessValueType valueType)
+{
+    DISPLAY_HILOGI(FEAT_BRIGHTNESS,
+        "SetForcedBrightness: value=%{public}.2f, duration=%{public}u, valueType=%{public}d",
+        value, duration, static_cast<int>(valueType));
+
+    if (valueType < BrightnessValueType::DEFAULT || valueType >= BrightnessValueType::MAX) {
+        DISPLAY_HILOGE(FEAT_BRIGHTNESS, "SetForcedBrightness: unknown valueType=%{public}d",
+            static_cast<int>(valueType));
+        return false;
+    }
+    return true;
 }
 
 bool BrightnessService::SetBrightness(uint32_t value, uint32_t gradualDuration, bool continuous)
@@ -1279,6 +1312,12 @@ uint32_t BrightnessService::GetSafeBrightness(uint32_t value)
         brightnessValue = brightnessValueMin;
     }
     return brightnessValue;
+}
+
+bool BrightnessService::SetSceneMode(SceneModeType type, bool enable)
+{
+    DISPLAY_HILOGI(FEAT_BRIGHTNESS, "SetSceneMode type=%{public}d enable=%{public}d", static_cast<int>(type), enable);
+    return false;
 }
 } // namespace DisplayPowerMgr
 } // namespace OHOS

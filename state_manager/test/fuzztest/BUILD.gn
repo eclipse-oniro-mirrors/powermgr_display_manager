@@ -29,22 +29,35 @@ group("fuzztest") {
     "displaystate_fuzzer:DisplayStateFuzzTest",
     "getbrightness_fuzzer:GetBrightnessFuzzTest",
     "getdisplayid_fuzzer:GetDisplayIdFuzzTest",
+    "getfeaturesupport_fuzzer:GetFeatureSupportFuzzTest",
     "notifyscreenpowerstatus_fuzzer:NotifyScreenPowerStatusFuzzTest",
     "overridebrightness_fuzzer:OverrideBrightnessFuzzTest",
     "overridedisplayoffdelay_fuzzer:OverrideDisplayOffDelayFuzzTest",
     "registercallback_fuzzer:RegisterCallbackFuzzTest",
     "setbrightness_fuzzer:SetBrightnessFuzzTest",
+    "setscenemode_fuzzer:SetSceneModeFuzzTest",
     "setcoordinated_fuzzer:SetCoordinatedFuzzTest",
+    "setforcedbrightness_fuzzer:SetForcedBrightnessFuzzTest",
     "setlightbrightnessthreshold_fuzzer:SetLightBrightnessThresholdFuzzTest",
     "setmaxbrightness_fuzzer:SetMaxBrightnessFuzzTest",
     "setscreendisplaystate_fuzzer:SetScreenDisplayStateFuzzTest",
     "setscreenonbrightness_fuzzer:SetScreenOnBrightnessFuzzTest",
+    "updatescreenpowerstate_fuzzer:UpdateScreenPowerStateFuzzTest",
     "runjsoncommand_fuzzer:RunJsonCommandFuzzTest",
     "registerdatachangelistener_fuzzer:RegisterDataChangeListenerFuzzTest",
   ]
   if (display_manager_feature_poweroff_strategy) {
     deps += [
       "setscreenpoweroffstrategy_fuzzer:SetScreenPowerOffStrategyFuzzTest",
+    ]
+  }
+  if (display_manager_feature_multi_screen_state) {
+    deps += [
+      "setmultiscreendisplaystate_fuzzer:SetMultiScreenDisplayStateFuzzTest",
+      "getmultiscreendisplaystate_fuzzer:GetMultiScreenDisplayStateFuzzTest",
+      "getallmultiscreendisplaystate_fuzzer:GetAllMultiScreenDisplayStateFuzzTest",
+      "registermultiscreendisplaystatecallback_fuzzer:RegisterMultiScreenDisplayStateCallbackFuzzTest",
+      "unregistermultiscreendisplaystatecallback_fuzzer:UnregisterMultiScreenDisplayStateCallbackFuzzTest",
     ]
   }
 }

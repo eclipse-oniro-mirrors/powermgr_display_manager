@@ -15,22 +15,19 @@
 
 /* This files contains faultlog fuzzer test modules. */
 
-#define FUZZ_PROJECT_NAME "displaystate_fuzzer"
+#define FUZZ_PROJECT_NAME "registermultiscreendisplaystatecallback_fuzzer"
 
 #include "display_fuzzer.h"
 #include "idisplay_power_mgr.h"
 
 using namespace OHOS::DisplayPowerMgr;
 
-namespace {
-}
-
 /* Fuzzer entry point */
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
 {
     /* Run your code on data */
     DisplayFuzzerTest g_serviceTest;
-    g_serviceTest.TestDisplayServiceStub(
-        static_cast<uint32_t>(IDisplayPowerMgrIpcCode::COMMAND_IS_SCREEN_ON_STRENGTHEN), data, size);
+    g_serviceTest.TestDisplayServiceStub(static_cast<uint32_t>(
+        IDisplayPowerMgrIpcCode::COMMAND_REGISTER_MULTI_SCREEN_DISPLAY_STATE_CALLBACK), data, size);
     return 0;
 }

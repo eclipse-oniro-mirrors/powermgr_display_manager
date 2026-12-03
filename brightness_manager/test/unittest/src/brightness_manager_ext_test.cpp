@@ -96,6 +96,9 @@ HWTEST_F(BrightnessManagerExtTest, NoInit001, TestSize.Level0)
 
     retBool = g_BrightnessManagerExt.SetMaxBrightnessNit(100);
     EXPECT_FALSE(retBool);
+
+    // Not initialized, ProcessOnFirstBooted should be a no-op
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
     DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.NoInit001 function end!");
 }
 
@@ -211,10 +214,72 @@ HWTEST_F(BrightnessManagerExtTest, MockInit003, TestSize.Level0)
 
     g_BrightnessManagerExt.WaitDimmingDone();
     EXPECT_GT(g_BrightnessManagerExt.RunJsonCommand("").length(), 0);
+    // Legal values after MockInit, ensure no crash
+    g_BrightnessManagerExt.GetFeatureSupport(BrightnessFeatureType::DEFAULT);
+    g_BrightnessManagerExt.SetForcedBrightness(0.5, 0, BrightnessValueType::RELATIVE_TO_CURRENT_RANGE);
+    g_BrightnessManagerExt.SetSceneMode(SceneModeType::SCENE_MODE_BUSINESS, true);
+    g_BrightnessManagerExt.SetSceneMode(SceneModeType::SCENE_MODE_CONSTANT, true);
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
     sptr<IDisplayBrightnessListener> listener = new DisplayBrightnessListenerStub();
     EXPECT_EQ(g_BrightnessManagerExt.RegisterDataChangeListener(listener, ChangeType::STABLE_LUX, "", ""), 0);
     EXPECT_EQ(g_BrightnessManagerExt.UnregisterDataChangeListener(ChangeType::STABLE_LUX, ""), 0);
     DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.MockInit003 function end!");
+}
+
+HWTEST_F(BrightnessManagerExtTest, ProcessOnFirstBootedDisabled001, TestSize.Level0)
+{
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedDisabled001 function start!");
+    MockInitBrightnessManagerExt(g_BrightnessManagerExt);
+    g_BrightnessManagerExt.CloseBrightnessExtLibrary();
+
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 0);
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedDisabled001 function end!");
+}
+
+HWTEST_F(BrightnessManagerExtTest, ProcessOnFirstBootedNullFunc001, TestSize.Level0)
+{
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedNullFunc001 function start!");
+    MockInitBrightnessManagerExt(g_BrightnessManagerExt);
+    g_BrightnessManagerExt.mProcessOnFirstBootedFunc = nullptr;
+
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 0);
+
+    // The once flag should not be consumed when the symbol is not ready.
+    g_BrightnessManagerExt.mProcessOnFirstBootedFunc = reinterpret_cast<void*>(ProcessOnFirstBooted);
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 1);
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedNullFunc001 function end!");
+}
+
+HWTEST_F(BrightnessManagerExtTest, ProcessOnFirstBootedOnlyOnce001, TestSize.Level0)
+{
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedOnlyOnce001 function start!");
+    MockInitBrightnessManagerExt(g_BrightnessManagerExt);
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 0);
+
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 1);
+
+    // ProcessOnFirstBooted only needs to handle once per ext lifetime.
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 1);
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedOnlyOnce001 function end!");
+}
+
+HWTEST_F(BrightnessManagerExtTest, ProcessOnFirstBootedResetByInit001, TestSize.Level0)
+{
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedResetByInit001 function start!");
+    MockInitBrightnessManagerExt(g_BrightnessManagerExt);
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 1);
+
+    // Re-init should make ProcessOnFirstBooted handle once again.
+    MockInitBrightnessManagerExt(g_BrightnessManagerExt);
+    g_BrightnessManagerExt.ProcessOnFirstBooted();
+    EXPECT_EQ(MockGetProcessOnFirstBootedCount(), 1);
+    DISPLAY_HILOGI(LABEL_TEST, "BrightnessManagerExtTest.ProcessOnFirstBootedResetByInit001 function end!");
 }
 
 HWTEST_F(BrightnessManagerExtTest, NoInit002, TestSize.Level0)
@@ -225,6 +290,11 @@ HWTEST_F(BrightnessManagerExtTest, NoInit002, TestSize.Level0)
 
     g_BrightnessManagerExt.WaitDimmingDone();
     EXPECT_GT(g_BrightnessManagerExt.RunJsonCommand("").length(), 0);
+    // Library closed, expected to return false even with legal inputs
+    EXPECT_FALSE(g_BrightnessManagerExt.GetFeatureSupport(BrightnessFeatureType::DEFAULT));
+    EXPECT_FALSE(g_BrightnessManagerExt.SetForcedBrightness(0.5, 0, BrightnessValueType::RELATIVE_TO_CURRENT_RANGE));
+    EXPECT_FALSE(g_BrightnessManagerExt.SetSceneMode(SceneModeType::SCENE_MODE_BUSINESS, true));
+    EXPECT_FALSE(g_BrightnessManagerExt.SetSceneMode(SceneModeType::SCENE_MODE_CONSTANT, true));
     sptr<IDisplayBrightnessListener> listener = new DisplayBrightnessListenerStub();
     EXPECT_NE(g_BrightnessManagerExt.RegisterDataChangeListener(listener, ChangeType::STABLE_LUX, "", ""), 0);
     EXPECT_NE(g_BrightnessManagerExt.UnregisterDataChangeListener(ChangeType::STABLE_LUX, ""), 0);
@@ -243,6 +313,11 @@ HWTEST_F(BrightnessManagerExtTest, InitWithDlopen001, TestSize.Level1)
     EXPECT_EQ(1.0, discount);
     g_BrightnessManagerExt.WaitDimmingDone();
     EXPECT_GT(g_BrightnessManagerExt.RunJsonCommand("").length(), 0);
+    // Legal values after re-init (dlopen), ensure no crash
+    g_BrightnessManagerExt.GetFeatureSupport(BrightnessFeatureType::DEFAULT);
+    g_BrightnessManagerExt.SetForcedBrightness(0.5, 0, BrightnessValueType::RELATIVE_TO_CURRENT_RANGE);
+    g_BrightnessManagerExt.SetSceneMode(SceneModeType::SCENE_MODE_BUSINESS, true);
+    g_BrightnessManagerExt.SetSceneMode(SceneModeType::SCENE_MODE_CONSTANT, true);
     sptr<IDisplayBrightnessListener> listener = new DisplayBrightnessListenerStub();
     EXPECT_NE(g_BrightnessManagerExt.RegisterDataChangeListener(listener, ChangeType::STABLE_LUX, "", ""), 0);
     EXPECT_NE(g_BrightnessManagerExt.UnregisterDataChangeListener(ChangeType::STABLE_LUX, ""), 0);

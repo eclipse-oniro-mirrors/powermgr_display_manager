@@ -41,7 +41,11 @@ ScreenController::ScreenController(uint32_t displayId)
 {
     DISPLAY_HILOGI(COMP_SVC, "ScreenController created for displayId=%{public}u", displayId);
     action_ = make_shared<ScreenAction>(displayId);
+    // multi-screen initialization, the display state of the specified screen is determined by the
+    // caller's explicit setup, rather than being obtained via the DMS interface.
+#ifndef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
     state_ = action_->GetDisplayState();
+#endif
 
     string name = "BrightnessController_" + to_string(displayId);
     if (animateCallback_ == nullptr) {
@@ -159,14 +163,12 @@ bool ScreenController::IsScreenOn()
     return (state_.load() == DisplayState::DISPLAY_ON || state_.load() == DisplayState::DISPLAY_DIM);
 }
 
-DisplayState ScreenController::UpdateCachedState()
+void ScreenController::UpdateCachedState(DisplayState state)
 {
-    DisplayState displayState = action_->GetDisplayState(true);
     lock_guard lock(mutexState_);
-    DISPLAY_HILOGI(FEAT_STATE, "UpdateCachedState, old=%{public}u, new=%{public}u",
-        static_cast<uint32_t>(state_.load()), static_cast<uint32_t>(displayState));
-    state_ = displayState;
-    return displayState;
+    DISPLAY_HILOGI(FEAT_STATE, "[UL_POWER] UpdateCachedState, old=%{public}u, new=%{public}u",
+        static_cast<uint32_t>(state_.load()), static_cast<uint32_t>(state));
+    state_ = state;
 }
 
 bool ScreenController::SetBrightness(uint32_t value, uint32_t gradualDuration, bool continuous)
@@ -319,6 +321,54 @@ void ScreenController::OnStateChanged(DisplayState state, uint32_t reason)
         pms->NotifyStateChangeCallback(action_->GetDisplayId(), state, reason);
     }
 }
+
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+ffrt::mutex& ScreenController::GetScreenLock()
+{
+    return screenLock_;
+}
+
+bool ScreenController::UpdateMultiScreenState(DisplayState state, uint32_t reason, const std::string& screenName)
+{
+    DISPLAY_HILOGI(FEAT_STATE,
+        "[UL_POWER_IVI] UpdateMultiScreenState, displayId=%{public}u, state=%{public}u, current state=%{public}u,"
+        " reason=%{public}u",
+        action_->GetDisplayId(), static_cast<uint32_t>(state), static_cast<uint32_t>(state_.load()), reason);
+    auto pms = DelayedSpSingleton<DisplayPowerMgrService>::GetInstance();
+    if (pms == nullptr) {
+        DISPLAY_HILOGW(FEAT_STATE, "pms is nullptr");
+        return false;
+    }
+    if (state == DisplayState::DISPLAY_ON) {
+        action_->MultiScreenWakeUpBegin(reason);
+    } else {
+        action_->MultiScreenSuspendBegin(reason);
+    }
+    bool setDisplayStateRet = action_->MultiScreenSetDisplayState(state);
+    bool setScreenPowerRet = action_->MultiScreenSetScreenPower(state, reason);
+    if (state == DisplayState::DISPLAY_ON) {
+        action_->MultiScreenWakeUpEnd();
+    } else {
+        action_->MultiScreenSuspendEnd();
+    }
+    if (!setDisplayStateRet || !setScreenPowerRet) {
+        DISPLAY_HILOGW(FEAT_STATE, "UpdateMultiScreenState failed, displayId=%{public}u, state=%{public}d",
+            action_->GetDisplayId(), state);
+        return false;
+    }
+    if (state == DisplayState::DISPLAY_ON) {
+        pms->SetScreenOnBrightness(action_->GetDisplayId());
+        DISPLAY_HILOGI(FEAT_BRIGHTNESS, "[UL_POWER_IVI] SetScreenOnBrightness displayId=%{public}u",
+            action_->GetDisplayId());
+    }
+
+    state_ = state;
+    stateChangeReason_ = reason;
+    DISPLAY_HILOGI(FEAT_STATE, "[UL_POWER_IVI] UpdateMultiScreenState to %{public}u, displayId=%{public}u",
+        static_cast<uint32_t>(state), action_->GetDisplayId());
+    return true;
+}
+#endif
 
 bool ScreenController::SkipNotify(DisplayState targetState)
 {

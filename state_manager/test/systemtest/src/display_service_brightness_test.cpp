@@ -64,7 +64,7 @@ bool g_isPermissionGranted = true;
 namespace OHOS::PowerMgr {
 bool Permission::IsSystem()
 {
-    DISPLAY_HILOGI(LABEL_TEST, "DisplayPowerServiceBrightnessTest IsSystem, g_isPermissionGranted: %{pubilc}d",
+    DISPLAY_HILOGI(LABEL_TEST, "DisplayPowerServiceBrightnessTest IsSystem, g_isPermissionGranted: %{public}d",
         g_isPermissionGranted);
     return g_isPermissionGranted;
 }
@@ -135,7 +135,7 @@ HWTEST_F(DisplayPowerServiceBrightnessTest, DisplayPowerServiceBrightnessTest002
     EXPECT_TRUE(g_service != nullptr);
     bool ret = false;
     int32_t errCode = 0;
-    uint32_t result = g_service->SetMaxBrightness(1.0, TEST_MODE, ret, errCode);
+    uint32_t result = g_service->SetMaxBrightness(1.0, 0, TEST_MODE, ret, errCode);
     uint32_t maxBrightness = 0;
     g_service->GetMaxBrightness(maxBrightness);
     EXPECT_TRUE(ret);
@@ -270,8 +270,8 @@ HWTEST_F(DisplayPowerServiceBrightnessTest, DisplayPowerServiceBrightnessTest010
     DISPLAY_HILOGI(LABEL_TEST, "DisplayPowerServiceBrightnessTest010 function start!");
     EXPECT_TRUE(g_service != nullptr);
     bool ret = false;
-    g_service->AutoAdjustBrightness(false, ret);
-    g_service->IsAutoAdjustBrightness(ret);
+    g_service->AutoAdjustBrightness(false, 0, ret);
+    g_service->IsAutoAdjustBrightness(0, ret);
     EXPECT_FALSE(ret);
     DISPLAY_HILOGI(LABEL_TEST, "DisplayPowerServiceBrightnessTest010 function end!");
 }

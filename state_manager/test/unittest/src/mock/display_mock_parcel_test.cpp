@@ -79,11 +79,11 @@ void DisplayMockParcelTest::DisplayProxyBrightnessTestFunc(std::shared_ptr<Displ
     EXPECT_NE(sptrDisplayProxy->AdjustBrightness(DISPLAY_ID, BRIGHTNESS_ADJUST_VALUE, BRIGHTNESS_DURATION, ret),
         ERR_OK);
     EXPECT_FALSE(ret);
-    EXPECT_NE(sptrDisplayProxy->AutoAdjustBrightness(true, ret), ERR_OK);
+    EXPECT_NE(sptrDisplayProxy->AutoAdjustBrightness(true, DISPLAY_ID, ret), ERR_OK);
     EXPECT_FALSE(ret);
-    EXPECT_NE(sptrDisplayProxy->AutoAdjustBrightness(false, ret), ERR_OK);
+    EXPECT_NE(sptrDisplayProxy->AutoAdjustBrightness(false, DISPLAY_ID, ret), ERR_OK);
     EXPECT_FALSE(ret);
-    EXPECT_NE(sptrDisplayProxy->IsAutoAdjustBrightness(ret), ERR_OK);
+    EXPECT_NE(sptrDisplayProxy->IsAutoAdjustBrightness(DISPLAY_ID, ret), ERR_OK);
     EXPECT_FALSE(ret);
     EXPECT_NE(sptrDisplayProxy->BoostBrightness(TIMEOUT_MS, DISPLAY_ID, ret), ERR_OK);
     EXPECT_FALSE(ret);

@@ -39,14 +39,20 @@ int32_t MockDisplayPowerMgrProxy::GetMainDisplayId(uint32_t& id)
     return ERR_FAIL;
 }
 
+ErrCode MockDisplayPowerMgrProxy::SetForcedBrightness(double value, uint32_t displayId, uint32_t duration,
+    BrightnessValueType valueType, bool& result)
+{
+    return ERR_FAIL;
+}
+
 int32_t MockDisplayPowerMgrProxy::SetBrightness(uint32_t value, uint32_t displayId, bool continuous, bool& isResult,
     int32_t& retCode)
 {
     return ERR_FAIL;
 }
 
-int32_t MockDisplayPowerMgrProxy::SetMaxBrightness(double value, uint32_t enterTestMode, bool& isResult,
-    int32_t& retCode)
+int32_t MockDisplayPowerMgrProxy::SetMaxBrightness(double value, uint32_t displayId, uint32_t enterTestMode,
+    bool& isResult, int32_t& retCode)
 {
     return ERR_FAIL;
 }
@@ -103,12 +109,12 @@ int32_t MockDisplayPowerMgrProxy::AdjustBrightness(uint32_t id, int32_t value, u
     return ERR_FAIL;
 }
 
-int32_t MockDisplayPowerMgrProxy::AutoAdjustBrightness(bool enable, bool& isResult)
+int32_t MockDisplayPowerMgrProxy::AutoAdjustBrightness(bool enable, uint32_t displayId, bool& isResult)
 {
     return ERR_FAIL;
 }
 
-int32_t MockDisplayPowerMgrProxy::IsAutoAdjustBrightness(bool& isResult)
+int32_t MockDisplayPowerMgrProxy::IsAutoAdjustBrightness(uint32_t displayId, bool& isResult)
 {
     return ERR_FAIL;
 }
@@ -133,7 +139,12 @@ int32_t MockDisplayPowerMgrProxy::SetCoordinated(bool coordinated, uint32_t disp
     return ERR_FAIL;
 }
 
-ErrCode MockDisplayPowerMgrProxy::WaitDimmingDone()
+ErrCode MockDisplayPowerMgrProxy::WaitDimmingDone(uint32_t displayId)
+{
+    return ERR_FAIL;
+}
+
+ErrCode MockDisplayPowerMgrProxy::GetFeatureSupport(BrightnessFeatureType feature, bool& result)
 {
     return ERR_FAIL;
 }
@@ -145,13 +156,13 @@ ErrCode MockDisplayPowerMgrProxy::RunJsonCommand(const std::string& request, std
 
 ErrCode MockDisplayPowerMgrProxy::RegisterDataChangeListener(const sptr<IDisplayBrightnessListener>& listener,
     DisplayDataChangeListenerType listenerType, const std::string& callerId, const std::string& params,
-    int32_t& result)
+    uint32_t displayId, int32_t& result)
 {
     return ERR_FAIL;
 }
 
 ErrCode MockDisplayPowerMgrProxy::UnregisterDataChangeListener(
-    DisplayDataChangeListenerType listenerType, const std::string& callerId, int32_t& result)
+    DisplayDataChangeListenerType listenerType, const std::string& callerId, uint32_t displayId, int32_t& result)
 {
     return ERR_FAIL;
 }
@@ -173,9 +184,15 @@ int32_t MockDisplayPowerMgrProxy::SetScreenOnBrightness(bool& isResult)
     return ERR_FAIL;
 }
 
-int32_t MockDisplayPowerMgrProxy::IsScreenOnStrengthen(bool& isResult)
+int32_t MockDisplayPowerMgrProxy::UpdateScreenPowerState(bool isScreenOn, bool& isResult)
 {
-    return ERR_FAIL;
+    static std::vector<int32_t> vec{ERR_FAIL, ERR_OK};
+    static int32_t count = 0;
+    int32_t ret = vec[count++ % vec.size()];
+    if (ret == ERR_OK) {
+        isResult = true;
+    }
+    return ret;
 }
 
 int32_t MockDisplayPowerMgrProxy::NotifyScreenPowerStatus(uint32_t displayId, uint32_t displayPowerStatus,
@@ -193,6 +210,26 @@ int32_t MockDisplayPowerMgrProxy::SetScreenDisplayState(uint64_t screenId, uint3
     return ERR_FAIL;
 }
 
+ErrCode MockDisplayPowerMgrProxy::SetSceneMode(uint32_t id, SceneModeType type, bool enable, bool& result)
+{
+    return ERR_FAIL;
+}
+
+ErrCode MockDisplayPowerMgrProxy::GetAllMultiScreenDisplayState(std::map<uint64_t, int32_t>& states,
+    int32_t& retCode)
+{
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+    // Key matches TEST_MULTI_DISPLAY_ID (= 1) in mock_display_client_test.cpp.
+    retCode = mockMultiScreenRetCode;
+    if (mockMultiScreenRet == ERR_OK) {
+        states[static_cast<uint64_t>(1)] = mockMultiScreenState;
+    }
+    return mockMultiScreenRet;
+#else
+    return ERR_FAIL;
+#endif
+}
+
 #ifdef ENABLE_SCREEN_POWER_OFF_STRATEGY
 int32_t MockDisplayPowerMgrProxy::SetScreenPowerOffStrategy(uint32_t strategy, uint32_t reason,
     const sptr<IRemoteObject>& token, int32_t& result)
@@ -202,6 +239,48 @@ int32_t MockDisplayPowerMgrProxy::SetScreenPowerOffStrategy(uint32_t strategy, u
         return ERR_OK;
     }
     return ERR_FAIL;
+}
+#endif
+
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+int32_t MockDisplayPowerMgrProxy::mockMultiScreenRet = ERR_FAIL;
+int32_t MockDisplayPowerMgrProxy::mockMultiScreenRetCode = ERR_OK;
+int32_t MockDisplayPowerMgrProxy::mockMultiScreenState = static_cast<int32_t>(DisplayState::DISPLAY_UNKNOWN);
+
+void MockDisplayPowerMgrProxy::ResetMultiScreenMock()
+{
+    mockMultiScreenRet = ERR_FAIL;
+    mockMultiScreenRetCode = ERR_OK;
+    mockMultiScreenState = static_cast<int32_t>(DisplayState::DISPLAY_UNKNOWN);
+}
+
+int32_t MockDisplayPowerMgrProxy::SetMultiScreenDisplayState(uint64_t displayId, const std::string& screenName,
+    uint32_t state, uint32_t reason, int32_t& retCode)
+{
+    retCode = mockMultiScreenRetCode;
+    return mockMultiScreenRet;
+}
+
+int32_t MockDisplayPowerMgrProxy::GetMultiScreenDisplayState(uint64_t displayId, int32_t& displayState,
+    int32_t& retCode)
+{
+    displayState = mockMultiScreenState;
+    retCode = mockMultiScreenRetCode;
+    return mockMultiScreenRet;
+}
+
+int32_t MockDisplayPowerMgrProxy::RegisterMultiScreenDisplayStateCallback(
+    const sptr<IMultiScreenDisplayStateCallback>& callback, uint64_t displayId, int32_t& retCode)
+{
+    retCode = mockMultiScreenRetCode;
+    return mockMultiScreenRet;
+}
+
+int32_t MockDisplayPowerMgrProxy::UnregisterMultiScreenDisplayStateCallback(
+    const sptr<IMultiScreenDisplayStateCallback>& callback, uint64_t displayId, int32_t& retCode)
+{
+    retCode = mockMultiScreenRetCode;
+    return mockMultiScreenRet;
 }
 #endif
 } // namespace DisplayPowerMgr

@@ -161,6 +161,20 @@ int32_t DisplayPowerMgrClient::GetMainDisplayId()
     return id;
 }
 
+bool DisplayPowerMgrClient::SetForcedBrightness(double value, uint32_t displayId, uint32_t duration,
+    BrightnessValueType valueType)
+{
+    auto proxy = GetProxy();
+    RETURN_IF_WITH_RET(proxy == nullptr, false);
+    bool result = false;
+    auto ret = proxy->SetForcedBrightness(value, displayId, duration, valueType, result);
+    if (ret != ERR_OK) {
+        DISPLAY_HILOGE(COMP_FWK, "SetForcedBrightness, ret = %{public}d", ret);
+        return false;
+    }
+    return result;
+}
+
 bool DisplayPowerMgrClient::SetBrightness(uint32_t value, uint32_t displayId, bool continuous)
 {
     auto proxy = GetProxy();
@@ -293,12 +307,12 @@ bool DisplayPowerMgrClient::AdjustBrightness(uint32_t value, uint32_t duration, 
     return result;
 }
 
-bool DisplayPowerMgrClient::AutoAdjustBrightness(bool enable)
+bool DisplayPowerMgrClient::AutoAdjustBrightness(bool enable, uint32_t displayId)
 {
     auto proxy = GetProxy();
     RETURN_IF_WITH_RET(proxy == nullptr, false);
     bool result = false;
-    auto ret = proxy->AutoAdjustBrightness(enable, result);
+    auto ret = proxy->AutoAdjustBrightness(enable, displayId, result);
     if (ret != ERR_OK) {
         DISPLAY_HILOGE(COMP_FWK, "AutoAdjustBrightness, ret = %{public}d", ret);
         return false;
@@ -306,12 +320,12 @@ bool DisplayPowerMgrClient::AutoAdjustBrightness(bool enable)
     return result;
 }
 
-bool DisplayPowerMgrClient::IsAutoAdjustBrightness()
+bool DisplayPowerMgrClient::IsAutoAdjustBrightness(uint32_t displayId)
 {
     auto proxy = GetProxy();
     RETURN_IF_WITH_RET(proxy == nullptr, false);
     bool result = false;
-    auto ret = proxy->IsAutoAdjustBrightness(result);
+    auto ret = proxy->IsAutoAdjustBrightness(displayId, result);
     if (ret != ERR_OK) {
         DISPLAY_HILOGE(COMP_FWK, "IsAutoAdjustBrightness, ret = %{public}d", ret);
         return false;
@@ -332,14 +346,14 @@ bool DisplayPowerMgrClient::SetScreenOnBrightness()
     return result;
 }
 
-bool DisplayPowerMgrClient::IsScreenOnStrengthen()
+bool DisplayPowerMgrClient::UpdateScreenPowerState(bool isScreenOn)
 {
     auto proxy = GetProxy();
     RETURN_IF_WITH_RET(proxy == nullptr, false);
     bool result = false;
-    auto ret = proxy->IsScreenOnStrengthen(result);
+    auto ret = proxy->UpdateScreenPowerState(isScreenOn, result);
     if (ret != ERR_OK) {
-        DISPLAY_HILOGE(COMP_FWK, "IsScreenOnStrengthen, ret = %{public}d", ret);
+        DISPLAY_HILOGE(COMP_FWK, "UpdateScreenPowerState, ret = %{public}d", ret);
         return false;
     }
     return result;
@@ -402,14 +416,26 @@ uint32_t DisplayPowerMgrClient::GetDeviceBrightness(uint32_t displayId, bool use
     return brightness;
 }
 
-void DisplayPowerMgrClient::WaitDimmingDone()
+void DisplayPowerMgrClient::WaitDimmingDone(uint32_t displayId)
 {
     auto proxy = GetProxy();
     RETURN_IF(proxy == nullptr);
-    auto ret = proxy->WaitDimmingDone();
+    auto ret = proxy->WaitDimmingDone(displayId);
     if (ret != ERR_OK) {
         DISPLAY_HILOGE(COMP_FWK, "WaitDimmingDone, ret = %{public}d", ret);
     }
+}
+
+bool DisplayPowerMgrClient::GetFeatureSupport(BrightnessFeatureType feature)
+{
+    auto proxy = GetProxy();
+    RETURN_IF_WITH_RET(proxy == nullptr, false);
+    bool result = false;
+    auto ret = proxy->GetFeatureSupport(feature, result);
+    if (ret != ERR_OK) {
+        DISPLAY_HILOGE(COMP_FWK, "GetFeatureSupport, ret = %{public}d", ret);
+    }
+    return result;
 }
 
 bool DisplayPowerMgrClient::SetCoordinated(bool coordinated, uint32_t displayId)
@@ -438,12 +464,13 @@ std::string DisplayPowerMgrClient::RunJsonCommand(const std::string& request)
 }
 
 int32_t DisplayPowerMgrClient::RegisterDataChangeListener(const sptr<IDisplayBrightnessListener>& listener,
-    DisplayDataChangeListenerType listenerType, const std::string& callerId, const std::string& params)
+    DisplayDataChangeListenerType listenerType, const std::string& callerId, const std::string& params,
+    uint32_t displayId)
 {
     auto proxy = GetProxy();
     RETURN_IF_WITH_RET(proxy == nullptr, -1); // -1 means failed
     int32_t result = DEFAULT_VALUE;
-    auto ret = proxy->RegisterDataChangeListener(listener, listenerType, callerId, params, result);
+    auto ret = proxy->RegisterDataChangeListener(listener, listenerType, callerId, params, displayId, result);
     if (ret != ERR_OK) {
         DISPLAY_HILOGE(COMP_FWK, "RegisterDataChangeListener, ret = %{public}d", ret);
     }
@@ -451,12 +478,12 @@ int32_t DisplayPowerMgrClient::RegisterDataChangeListener(const sptr<IDisplayBri
 }
 
 int32_t DisplayPowerMgrClient::UnregisterDataChangeListener(
-    DisplayDataChangeListenerType listenerType, const std::string& callerId)
+    DisplayDataChangeListenerType listenerType, const std::string& callerId, uint32_t displayId)
 {
     auto proxy = GetProxy();
     RETURN_IF_WITH_RET(proxy == nullptr, -1); // -1 means failed
     int32_t result = DEFAULT_VALUE;
-    auto ret = proxy->UnregisterDataChangeListener(listenerType, callerId, result);
+    auto ret = proxy->UnregisterDataChangeListener(listenerType, callerId, displayId, result);
     if (ret != ERR_OK) {
         DISPLAY_HILOGE(COMP_FWK, "UnregisterDataChangeListener, ret = %{public}d", ret);
     }
@@ -482,13 +509,13 @@ DisplayErrors DisplayPowerMgrClient::GetError()
     return lastError_.exchange(DisplayErrors::ERR_OK);
 }
 
-bool DisplayPowerMgrClient::SetMaxBrightness(double value, uint32_t enterTestMode)
+bool DisplayPowerMgrClient::SetMaxBrightness(double value, uint32_t displayId, uint32_t enterTestMode)
 {
     auto proxy = GetProxy();
     RETURN_IF_WITH_RET(proxy == nullptr, false);
     bool result = false;
     int32_t displayError = ERR_OK;
-    auto ret = proxy->SetMaxBrightness(value, enterTestMode, result, displayError);
+    auto ret = proxy->SetMaxBrightness(value, displayId, enterTestMode, result, displayError);
     if (ret != ERR_OK) {
         DISPLAY_HILOGE(COMP_FWK, "SetMaxBrightness, ret = %{public}d", ret);
         return false;
@@ -549,6 +576,110 @@ DisplayErrors DisplayPowerMgrClient::SetScreenPowerOffStrategy(PowerOffStrategy 
     return DisplayErrors::ERR_PARAM_INVALID;
 #endif
 }
+
+bool DisplayPowerMgrClient::SetSceneMode(uint32_t id, SceneModeType type, bool enable)
+{
+    auto proxy = GetProxy();
+    RETURN_IF_WITH_RET(proxy == nullptr, false);
+    bool result = false;
+    auto ret = proxy->SetSceneMode(id, type, enable, result);
+    if (ret != ERR_OK) {
+        DISPLAY_HILOGE(COMP_FWK, "SetSceneMode, ret = %{public}d", ret);
+        return false;
+    }
+    return result;
+}
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+DisplayErrors DisplayPowerMgrClient::SetMultiScreenDisplayState(uint64_t displayId, const std::string& screenName,
+    DisplayState state, MultiScreenStateChangeReason reason)
+{
+    auto proxy = GetProxy();
+    RETURN_IF_WITH_RET(proxy == nullptr, DisplayErrors::ERR_CONNECTION_FAIL);
+    int32_t result = static_cast<int32_t>(DisplayErrors::ERR_OK);
+    auto ret = proxy->SetMultiScreenDisplayState(displayId, screenName,
+        static_cast<uint32_t>(state), static_cast<uint32_t>(reason), result);
+    if (ret != ERR_OK) {
+        DISPLAY_HILOGE(COMP_FWK, "SetMultiScreenDisplayState, ret = %{public}d", ret);
+        return DisplayErrors::ERR_CONNECTION_FAIL;
+    }
+    return static_cast<DisplayErrors>(result);
+}
+
+DisplayErrors DisplayPowerMgrClient::GetMultiScreenDisplayState(uint64_t displayId, DisplayState& state)
+{
+    auto proxy = GetProxy();
+    if (proxy == nullptr) {
+        state = DisplayState::DISPLAY_UNKNOWN;
+        return DisplayErrors::ERR_CONNECTION_FAIL;
+    }
+    int32_t displayState = static_cast<int32_t>(DisplayState::DISPLAY_UNKNOWN);
+    int32_t result = static_cast<int32_t>(DisplayErrors::ERR_OK);
+    auto ret = proxy->GetMultiScreenDisplayState(displayId, displayState, result);
+    state = static_cast<DisplayState>(displayState);
+    if (ret != ERR_OK) {
+        DISPLAY_HILOGE(COMP_FWK, "GetMultiScreenDisplayState, ret = %{public}d", ret);
+        return DisplayErrors::ERR_CONNECTION_FAIL;
+    }
+    return static_cast<DisplayErrors>(result);
+}
+
+std::vector<std::pair<uint64_t, DisplayState>> DisplayPowerMgrClient::GetAllMultiScreenDisplayState()
+{
+    std::vector<std::pair<uint64_t, DisplayState>> result;
+    auto proxy = GetProxy();
+    if (proxy == nullptr) {
+        return result;
+    }
+    std::map<uint64_t, int32_t> states;
+    int32_t retCode = static_cast<int32_t>(DisplayErrors::ERR_OK);
+    auto ret = proxy->GetAllMultiScreenDisplayState(states, retCode);
+    lastError_ = static_cast<DisplayErrors>(retCode);
+    if (ret != ERR_OK) {
+        DISPLAY_HILOGE(COMP_FWK, "GetAllMultiScreenDisplayState, ret = %{public}d", ret);
+        return result;
+    }
+    for (const auto& [id, state] : states) {
+        result.emplace_back(id, static_cast<DisplayState>(state));
+    }
+    return result;
+}
+
+DisplayErrors DisplayPowerMgrClient::RegisterMultiScreenDisplayStateCallback(
+    sptr<IMultiScreenDisplayStateCallback> callback, uint64_t displayId)
+{
+    if (callback == nullptr) {
+        DISPLAY_HILOGE(COMP_FWK, "callback is nullptr");
+        return DisplayErrors::ERR_PARAM_INVALID;
+    }
+    auto proxy = GetProxy();
+    RETURN_IF_WITH_RET(proxy == nullptr, DisplayErrors::ERR_CONNECTION_FAIL);
+    int32_t result = static_cast<int32_t>(DisplayErrors::ERR_OK);
+    auto ret = proxy->RegisterMultiScreenDisplayStateCallback(callback, displayId, result);
+    if (ret != ERR_OK) {
+        DISPLAY_HILOGE(COMP_FWK, "RegisterMultiScreenDisplayStateCallback, ret = %{public}d", ret);
+        return DisplayErrors::ERR_CONNECTION_FAIL;
+    }
+    return static_cast<DisplayErrors>(result);
+}
+
+DisplayErrors DisplayPowerMgrClient::UnregisterMultiScreenDisplayStateCallback(
+    sptr<IMultiScreenDisplayStateCallback> callback, uint64_t displayId)
+{
+    if (callback == nullptr) {
+        DISPLAY_HILOGE(COMP_FWK, "callback is nullptr");
+        return DisplayErrors::ERR_PARAM_INVALID;
+    }
+    auto proxy = GetProxy();
+    RETURN_IF_WITH_RET(proxy == nullptr, DisplayErrors::ERR_CONNECTION_FAIL);
+    int32_t result = static_cast<int32_t>(DisplayErrors::ERR_OK);
+    auto ret = proxy->UnregisterMultiScreenDisplayStateCallback(callback, displayId, result);
+    if (ret != ERR_OK) {
+        DISPLAY_HILOGE(COMP_FWK, "UnregisterMultiScreenDisplayStateCallback, ret = %{public}d", ret);
+        return DisplayErrors::ERR_CONNECTION_FAIL;
+    }
+    return static_cast<DisplayErrors>(result);
+}
+#endif
 
 }  // namespace DisplayPowerMgr
 }  // namespace OHOS

@@ -18,13 +18,14 @@ sequenceable OHOS.IRemoteObject;
 interface OHOS.DisplayPowerMgr.IDisplayBrightnessCallback;
 interface OHOS.DisplayPowerMgr.IDisplayBrightnessListener;
 interface OHOS.DisplayPowerMgr.IDisplayPowerCallback;
+interface OHOS.DisplayPowerMgr.IMultiScreenDisplayStateCallback;
 
 interface OHOS.DisplayPowerMgr.IDisplayPowerMgr {
     [ipccode 0] void SetDisplayState([in] unsigned int id, [in] unsigned int state, [in] unsigned int reason,
         [out] boolean bResult);
     void GetDisplayState([in] unsigned int id, [out] int displayState);
     void GetDisplayIds([out] unsigned int[] ids);
-    void GetMainDisplayId([out] unsigned int id);
+    [customMsgOption flags=MessageOption::TF_IMAGE] void GetMainDisplayId([out] unsigned int id);
     void SetBrightness([in] unsigned int value, [in] unsigned int displayId, [in] boolean continuous,
         [out] boolean bResult, [out] int retCode);
     void DiscountBrightness([in] double value, [in] unsigned int displayId, [out] boolean bResult);
@@ -33,12 +34,12 @@ interface OHOS.DisplayPowerMgr.IDisplayPowerMgr {
     void OverrideDisplayOffDelay([in] unsigned int delayMs, [out] boolean bResult);
     void RestoreBrightness([in] unsigned int displayId, [in] unsigned int duration, [out] boolean bResult);
     void GetBrightness([in] unsigned int displayId, [out] unsigned int brightness);
-    void GetDefaultBrightness([out] unsigned int defaultBrightness);
-    void GetMaxBrightness([out] unsigned int maxBrightness);
-    void GetMinBrightness([out] unsigned int minBrightness);
+    [customMsgOption flags=MessageOption::TF_IMAGE] void GetDefaultBrightness([out] unsigned int defaultBrightness);
+    [customMsgOption flags=MessageOption::TF_IMAGE] void GetMaxBrightness([out] unsigned int maxBrightness);
+    [customMsgOption flags=MessageOption::TF_IMAGE] void GetMinBrightness([out] unsigned int minBrightness);
     void AdjustBrightness([in] unsigned int id, [in] int value, [in] unsigned int duration, [out] boolean bResult);
-    void AutoAdjustBrightness([in] boolean enable, [out] boolean bResult);
-    void IsAutoAdjustBrightness([out] boolean bResult);
+    void AutoAdjustBrightness([in] boolean enable, [in] unsigned int displayId, [out] boolean bResult);
+    void IsAutoAdjustBrightness([in] unsigned int displayId, [out] boolean bResult);
     void RegisterCallback([in] IDisplayPowerCallback displayPowercallback, [out] boolean bResult);
     void BoostBrightness([in] int timeoutMs, [in] unsigned int displayId, [out] boolean bResult);
     void CancelBoostBrightness([in] unsigned int displayId, [out] boolean bResult);
@@ -49,19 +50,34 @@ interface OHOS.DisplayPowerMgr.IDisplayPowerMgr {
     void RunJsonCommand([in] String request, [out] String strResult);
     void RegisterDataChangeListener([in] IDisplayBrightnessListener listener,
         [in] DisplayDataChangeListenerType listenerType, [in] String callerId,
-        [in] String params, [out] int retCode);
+        [in] String params, [in] unsigned int displayId, [out] int retCode);
     void UnregisterDataChangeListener(
-        [in] DisplayDataChangeListenerType listenerType, [in] String callerId, [out] int retCode);
-    void SetMaxBrightness([in] double value, [in] unsigned int enterTestMode, [out] boolean bResult,
+        [in] DisplayDataChangeListenerType listenerType, [in] String callerId, [in] unsigned int displayId,
         [out] int retCode);
+    void SetMaxBrightness([in] double value, [in] unsigned int displayId, [in] unsigned int enterTestMode,
+        [out] boolean bResult, [out] int retCode);
     void SetMaxBrightnessNit([in] unsigned int maxNit, [in] unsigned int enterTestMode, [out] boolean bResult,
         [out] int retCode);
     void NotifyScreenPowerStatus([in] unsigned int displayId, [in] unsigned int displayPowerStatus,
         [out] int retCode);
     void SetScreenOnBrightness([out] boolean bResult);
-    void WaitDimmingDone();
+    void WaitDimmingDone([in] unsigned int displayId);
+    void GetFeatureSupport([in] BrightnessFeatureType feature, [out] boolean bResult);
+    void SetForcedBrightness([in] double value, [in] unsigned int displayId, [in] unsigned int duration,
+        [in] BrightnessValueType valueType, [out] boolean bResult);
     void SetScreenDisplayState([in] unsigned long id, [in] unsigned int status, [in] unsigned int reason);
     void SetScreenPowerOffStrategy([in] unsigned int strategy, [in] unsigned int reason,
         [in] IRemoteObject token, [out] int retCode);
-    void IsScreenOnStrengthen([out] boolean bResult);
+    void UpdateScreenPowerState([in] boolean isScreenOn, [out] boolean bResult);
+    void SetSceneMode([in] unsigned int id, [in] SceneModeType type, [in] boolean enable, [out] boolean bResult);
+    void SetMultiScreenDisplayState([in] unsigned long displayId, [in] String screenName,
+        [in] unsigned int state, [in] unsigned int reason, [out] int retCode);
+    void GetMultiScreenDisplayState([in] unsigned long displayId, [out] int displayState,
+        [out] int retCode);
+    void GetAllMultiScreenDisplayState([out] OrderedMap<unsigned long, int> states,
+        [out] int retCode);
+    void RegisterMultiScreenDisplayStateCallback([in] IMultiScreenDisplayStateCallback cb,
+        [in] unsigned long displayId, [out] int retCode);
+    void UnregisterMultiScreenDisplayStateCallback([in] IMultiScreenDisplayStateCallback cb,
+        [in] unsigned long displayId, [out] int retCode);
 }

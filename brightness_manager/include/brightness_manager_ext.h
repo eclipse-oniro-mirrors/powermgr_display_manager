@@ -22,7 +22,7 @@ namespace OHOS {
 namespace DisplayPowerMgr {
 class BrightnessManagerExt {
 public:
-    BrightnessManagerExt();
+    BrightnessManagerExt() = default;
     ~BrightnessManagerExt();
 
     BrightnessManagerExt(const BrightnessManagerExt&) = delete;
@@ -30,13 +30,16 @@ public:
     BrightnessManagerExt(BrightnessManagerExt&&) = delete;
     BrightnessManagerExt& operator=(BrightnessManagerExt&&) = delete;
 
-    void Init(uint32_t defaultMax, uint32_t defaultMin);
+    void Init(uint32_t defaultMax, uint32_t defaultMin, uint32_t displayId = 0);
     void DeInit();
+    void ProcessOnFirstBooted();
+    bool GetFeatureSupport(BrightnessFeatureType feature);
     void SetDisplayState(uint32_t id, DisplayState state, uint32_t reason);
     DisplayState GetState();
     bool IsSupportLightSensor(void);
     bool IsAutoAdjustBrightness(void);
     bool AutoAdjustBrightness(bool enable);
+    bool SetForcedBrightness(double value, uint32_t duration, BrightnessValueType valueType);
     bool SetBrightness(uint32_t value, uint32_t gradualDuration = 0, bool continuous = false);
     bool DiscountBrightness(double discount);
     double GetDiscount() const;
@@ -63,9 +66,10 @@ public:
     bool SetMaxBrightness(double value);
     bool SetMaxBrightnessNit(uint32_t maxNit);
     int NotifyScreenPowerStatus(uint32_t displayId, uint32_t status);
+    bool SetSceneMode(SceneModeType type, bool enable);
 
 private:
-    bool LoadBrightnessExtLibrary();
+    bool LoadBrightnessExtLibrary(uint32_t displayId);
     void CloseBrightnessExtLibrary();
     bool LoadBrightnessOps();
     bool LoadBrightnessOpsEx1();
@@ -73,9 +77,11 @@ private:
     bool LoadBrightnessStatus();
 
     bool mBrightnessManagerExtEnable = false;
+    std::atomic<bool> mFirstBooted {false};
     void* mBrightnessManagerExtHandle = nullptr;
     void* mBrightnessManagerInitFunc = nullptr;
     void* mBrightnessManagerDeInitFunc = nullptr;
+    void* mProcessOnFirstBootedFunc = nullptr;
     void* mSetDisplayStateFunc = nullptr;
     void* mGetDisplayStateFunc = nullptr;
     void* mIsSupportLightSensorFunc = nullptr;
@@ -95,6 +101,8 @@ private:
     void* mGetBrightnessFunc = nullptr;
     void* mGetDeviceBrightnessFunc = nullptr;
     void* mWaitDimmingDoneFunc = nullptr;
+    void* mGetFeatureSupportFunc = nullptr;
+    void* mSetForcedBrightnessFunc = nullptr;
     void* mClearOffsetFunc = nullptr;
     void* mGetCurrentDisplayIdFunc = nullptr;
     void* mSetDisplayIdFunc = nullptr;
@@ -105,6 +113,7 @@ private:
     void* mRunJsonCommandFunc = nullptr;
     void* mRegisterDataChangeListenerFunc = nullptr;
     void* mUnregisterDataChangeListenerFunc = nullptr;
+    void* mSetSceneModeFunc = nullptr;
 };
 } // namespace DisplayPowerMgr
 } // namespace OHOS

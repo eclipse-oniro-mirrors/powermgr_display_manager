@@ -33,6 +33,7 @@
 #include "display_common.h"
 #include "display_power_info.h"
 #include "display_manager_lite.h"
+#include "screen_manager_lite.h"
 #include "dm_common.h"
 #include "iremote_object.h"
 #include "idisplay_brightness_callback.h"
@@ -104,8 +105,10 @@ public:
     static void SetSettingAutoBrightness(bool enable);
     static bool GetSettingAutoBrightness(const std::string& key = SETTING_AUTO_ADJUST_BRIGHTNESS_KEY);
 
-    void Init(uint32_t defaultMax, uint32_t defaultMin);
+    void Init(uint32_t defaultMax, uint32_t defaultMin, uint32_t displayId = 0);
     void DeInit();
+    void ProcessOnFirstBooted();
+    bool GetFeatureSupport(BrightnessFeatureType feature);
     void SetDisplayState(uint32_t id, DisplayState state);
     DisplayState GetDisplayState();
     bool IsScreenOnState(DisplayState state);
@@ -125,6 +128,7 @@ public:
     uint32_t GetMappingBrightnessNit(uint32_t level);
     uint32_t GetBrightnessLevelFromNit(uint32_t nit);
     uint32_t GetMappingHighBrightnessLevel(uint32_t level);
+    bool SetForcedBrightness(double value, uint32_t duration, BrightnessValueType valueType);
     bool SetBrightness(uint32_t value, uint32_t gradualDuration = 0, bool continuous = false);
     void SetScreenOnBrightness();
     bool OverrideBrightness(uint32_t value, uint32_t gradualDuration = 0);
@@ -154,6 +158,7 @@ public:
     uint32_t GetCurrentSensorId();
     void SetCurrentSensorId(uint32_t sensorId);
     int NotifyScreenPowerStatus(uint32_t displayId, uint32_t status);
+    bool SetSceneMode(SceneModeType type, bool enable);
 
     static uint32_t GetSafeBrightness(uint32_t value);
     bool SetMaxBrightness(double value);

@@ -16,9 +16,41 @@
 package OHOS.DisplayPowerMgr;
 
 enum DisplayDataChangeListenerType {
+    DEFAULT = 0,
     LIGHT_OR_BRIGHTNESS_FOR_APS = 0,     // notify light or brightness changes for APS
     STABLE_LUX = 1,                      // notify stable ambient lux changes
     FORCE_EXIT_OVERRIDDEN_MODE = 2,      // notify force exit from overridden state
-    BRIGHTNESS_FOR_UI = 3,               // notify all brightness updates, including dimming
+    BRIGHTNESS_FOR_UI = 3,               // notify all brightness updates, including dimming;
+                                         // recommended via DMS BrightnessInfo.brightnessPosition
     BRIGHTNESS_TARGET = 4,               // notify final target brightness changes only
+    FACE_DETECTION_STATE = 5,            // notify face detection state changes (on/off)
+    BRIGHTNESS_SLIDER = 6,               // notify brightness slider press/release events
+    FORCE_ENTER_CONSTANT_MODE = 7,       // notify force enter into constant mode
+    AUTO_ADJUST_SWITCH = 8,              // notify auto adjust brightness switch changes
+    MAX
+};
+
+// Feature types used by GetFeatureSupport() to query
+// whether specific brightness features are supported or valid
+enum BrightnessFeatureType {
+    DEFAULT = 1000,
+    CARE_MODE = 1001,             // Query if care mode is supported
+    SCREEN_FLASH = 1002,          // Query if screen flash is supported
+    BRIGHTNESS_INFO = 1003,       // Query if DMS BrightnessInfo (including BrightnessInfo.brightnessPosition) is valid
+    MAX
+};
+
+enum BrightnessValueType {
+    DEFAULT = 0,
+    RELATIVE_TO_CURRENT_RANGE = 0,  // Value range: (0, 1], 1 represents max brightness under current range
+    RELATIVE_TO_MAX_RANGE,          // Value range: (0, 1], 1 represents max screen brightness
+    ABSOLUTE_NIT,                   // Value in nits, range: (0, infinity), capped at screen max if exceeded
+    MAX
+};
+
+enum SceneModeType {
+    DEFAULT = 0,
+    SCENE_MODE_BUSINESS = 1,    // Business mode, long-time always-on display
+    SCENE_MODE_CONSTANT = 2,    // Constant mode, lower dimming curve
+    MAX
 };

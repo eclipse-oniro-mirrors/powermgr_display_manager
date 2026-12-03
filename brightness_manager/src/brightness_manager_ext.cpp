@@ -21,22 +21,33 @@
 
 namespace OHOS {
 namespace DisplayPowerMgr {
-BrightnessManagerExt::BrightnessManagerExt()
-{
-}
-
 BrightnessManagerExt::~BrightnessManagerExt()
 {
     CloseBrightnessExtLibrary();
 }
 
-void BrightnessManagerExt::Init(uint32_t defaultMax, uint32_t defaultMin)
+void BrightnessManagerExt::Init(uint32_t defaultMax, uint32_t defaultMin, uint32_t displayId)
 {
-    if (!LoadBrightnessExtLibrary()) {
+    if (!LoadBrightnessExtLibrary(displayId)) {
         return;
     }
-    auto init = reinterpret_cast<void (*)(uint32_t, uint32_t)>(mBrightnessManagerInitFunc);
-    init(defaultMax, defaultMin);
+    mFirstBooted = false;
+    auto init = reinterpret_cast<void (*)(uint32_t, uint32_t, uint32_t)>(mBrightnessManagerInitFunc);
+    if (init) {
+        init(defaultMax, defaultMin, displayId);
+    }
+}
+
+void BrightnessManagerExt::ProcessOnFirstBooted()
+{
+    if (!mBrightnessManagerExtEnable) {
+        return;
+    }
+    auto processOnFirstBootedFunc = reinterpret_cast<void (*)()>(mProcessOnFirstBootedFunc);
+    if (processOnFirstBootedFunc == nullptr || mFirstBooted.exchange(true)) {
+        return;
+    }
+    processOnFirstBootedFunc();
 }
 
 void BrightnessManagerExt::DeInit()
@@ -48,10 +59,24 @@ void BrightnessManagerExt::DeInit()
     CloseBrightnessExtLibrary();
 }
 
-bool BrightnessManagerExt::LoadBrightnessExtLibrary()
+bool BrightnessManagerExt::LoadBrightnessExtLibrary(uint32_t displayId)
 {
+#if !defined(DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE) || defined(FUZZ_TEST)
+    (void)displayId;
+#endif
 #ifndef FUZZ_TEST
+#ifdef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
+    Dl_namespace brt;
+    Dl_namespace defaultNs;
+    std::string nsName = "bm_ns_" + std::to_string(displayId);
+    dlns_init(&brt, nsName.c_str());
+    dlns_init(&defaultNs, "ndk");
+    dlns_create(&brt, "/system/lib64");
+    dlns_inherit(&brt, &defaultNs, "allow_all_shared_libs");
+    mBrightnessManagerExtHandle = dlopen_ns(&brt, "libbrightness_wrapper.z.so", RTLD_NOW);
+#else
     mBrightnessManagerExtHandle = dlopen("libbrightness_wrapper.z.so", RTLD_NOW);
+#endif
 #endif
     if (!mBrightnessManagerExtHandle) {
 #ifdef HAS_HIVIEWDFX_HISYSEVENT_PART
@@ -81,6 +106,11 @@ bool BrightnessManagerExt::LoadBrightnessOps()
     if (!mBrightnessManagerDeInitFunc) {
         return false;
     }
+    mProcessOnFirstBootedFunc = dlsym(mBrightnessManagerExtHandle, "ProcessOnFirstBooted");
+    if (!mProcessOnFirstBootedFunc) {
+        DISPLAY_HILOGE(FEAT_BRIGHTNESS, "dlsym ProcessOnFirstBooted func failed!");
+        return false;
+    }
     mGetCurrentDisplayIdFunc = dlsym(mBrightnessManagerExtHandle, "GetCurrentDisplayId");
     if (!mGetCurrentDisplayIdFunc) {
         DISPLAY_HILOGE(FEAT_BRIGHTNESS, "dlsym GetCurrentDisplayId func failed!");
@@ -106,6 +136,11 @@ bool BrightnessManagerExt::LoadBrightnessOps()
         DISPLAY_HILOGE(FEAT_BRIGHTNESS, "dlsym SetMaxBrightnessNit func failed!");
         return false;
     }
+    mSetSceneModeFunc = dlsym(mBrightnessManagerExtHandle, "SetSceneMode");
+    if (!mSetSceneModeFunc) {
+        DISPLAY_HILOGE(FEAT_BRIGHTNESS, "dlsym SetSceneMode func failed!");
+        return false;
+    }
     return true;
 }
 
@@ -124,6 +159,16 @@ bool BrightnessManagerExt::LoadBrightnessOpsEx1()
     mWaitDimmingDoneFunc = dlsym(mBrightnessManagerExtHandle, "WaitDimmingDone");
     if (!mWaitDimmingDoneFunc) {
         DISPLAY_HILOGE(FEAT_BRIGHTNESS, "dlsym WaitDimmingDone func failed!");
+        return false;
+    }
+    mGetFeatureSupportFunc = dlsym(mBrightnessManagerExtHandle, "GetFeatureSupport");
+    if (!mGetFeatureSupportFunc) {
+        DISPLAY_HILOGE(FEAT_BRIGHTNESS, "dlsym GetFeatureSupport func failed!");
+        return false;
+    }
+    mSetForcedBrightnessFunc = dlsym(mBrightnessManagerExtHandle, "SetForcedBrightness");
+    if (!mSetForcedBrightnessFunc) {
+        DISPLAY_HILOGE(FEAT_BRIGHTNESS, "dlsym SetForcedBrightness func failed!");
         return false;
     }
     mRunJsonCommandFunc = dlsym(mBrightnessManagerExtHandle, "RunJsonCommand");
@@ -253,8 +298,10 @@ void BrightnessManagerExt::CloseBrightnessExtLibrary()
         mBrightnessManagerExtHandle = nullptr;
     }
     mBrightnessManagerExtEnable = false;
+    mFirstBooted = false;
     mBrightnessManagerInitFunc = nullptr;
     mBrightnessManagerDeInitFunc = nullptr;
+    mProcessOnFirstBootedFunc = nullptr;
     mSetDisplayStateFunc = nullptr;
     mGetDisplayStateFunc = nullptr;
     mIsSupportLightSensorFunc = nullptr;
@@ -274,6 +321,8 @@ void BrightnessManagerExt::CloseBrightnessExtLibrary()
     mGetBrightnessFunc = nullptr;
     mGetDeviceBrightnessFunc = nullptr;
     mWaitDimmingDoneFunc = nullptr;
+    mGetFeatureSupportFunc = nullptr;
+    mSetForcedBrightnessFunc = nullptr;
     mClearOffsetFunc = nullptr;
     mGetCurrentDisplayIdFunc = nullptr;
     mSetDisplayIdFunc = nullptr;
@@ -283,6 +332,16 @@ void BrightnessManagerExt::CloseBrightnessExtLibrary()
     mRunJsonCommandFunc = nullptr;
     mRegisterDataChangeListenerFunc = nullptr;
     mUnregisterDataChangeListenerFunc = nullptr;
+    mSetSceneModeFunc = nullptr;
+}
+
+bool BrightnessManagerExt::GetFeatureSupport(BrightnessFeatureType feature)
+{
+    if (!mBrightnessManagerExtEnable) {
+        return false;
+    }
+    auto getFeatureSupportFunc = reinterpret_cast<bool (*)(BrightnessFeatureType)>(mGetFeatureSupportFunc);
+    return getFeatureSupportFunc(feature);
 }
 
 void BrightnessManagerExt::SetDisplayState(uint32_t id, DisplayState state, uint32_t reason)
@@ -329,6 +388,15 @@ bool BrightnessManagerExt::AutoAdjustBrightness(bool enable)
     }
     auto autoAdjustBrightnessFunc = reinterpret_cast<bool (*)(bool)>(mAutoAdjustBrightnessFunc);
     return autoAdjustBrightnessFunc(enable);
+}
+
+bool BrightnessManagerExt::SetForcedBrightness(double value, uint32_t duration, BrightnessValueType valueType)
+{
+    if (!mBrightnessManagerExtEnable) {
+        return false;
+    }
+    using SetForcedBrightnessFunc = bool (*)(double, uint32_t, BrightnessValueType);
+    return reinterpret_cast<SetForcedBrightnessFunc>(mSetForcedBrightnessFunc)(value, duration, valueType);
 }
 
 bool BrightnessManagerExt::SetBrightness(uint32_t value, uint32_t gradualDuration, bool continuous)
@@ -561,5 +629,15 @@ int BrightnessManagerExt::NotifyScreenPowerStatus(uint32_t displayId, uint32_t s
         reinterpret_cast<int (*)(uint32_t, uint32_t)>(mNotifyScreenPowerStatusFunc);
     return NotifyScreenPowerStatusFunc(displayId, status);
 }
+
+bool BrightnessManagerExt::SetSceneMode(SceneModeType type, bool enable)
+{
+    if (!mBrightnessManagerExtEnable) {
+        return false;
+    }
+    auto setSceneModeFunc = reinterpret_cast<bool (*)(SceneModeType, bool)>(mSetSceneModeFunc);
+    return setSceneModeFunc(type, enable);
+}
 } // namespace DisplayPowerMgr
 } // namespace OHOS
+
