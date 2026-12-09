@@ -45,6 +45,13 @@ group("fuzztest") {
     "updatescreenpowerstate_fuzzer:UpdateScreenPowerStateFuzzTest",
     "runjsoncommand_fuzzer:RunJsonCommandFuzzTest",
     "registerdatachangelistener_fuzzer:RegisterDataChangeListenerFuzzTest",
+    "discountbrightnessseq_fuzzer:DiscountBrightnessSeqFuzzTest",
+    "getdisplaystate_fuzzer:GetDisplayStateFuzzTest",
+    "isautoadjustbrightness_fuzzer:IsAutoAdjustBrightnessFuzzTest",
+    "multipledisplaystate_fuzzer:MultipleDisplayStateFuzzTest",
+    "setgetbrightness_fuzzer:SetGetBrightnessFuzzTest",
+    "unregisterdatachangelistener_fuzzer:UnregisterDataChangeListenerFuzzTest",
+    "waitdimmingdone_fuzzer:WaitDimmingDoneFuzzTest",
   ]
   if (display_manager_feature_poweroff_strategy) {
     deps += [
