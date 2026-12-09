@@ -15,10 +15,11 @@
 
 #include "brightness_listener.h"
 
-#include <algorithm>
-#include <chrono>
+#include <atomic>
+#include <memory>
 #include <new>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -27,6 +28,7 @@
 #include "brightness.h"
 #include "display_common.h"
 #include "display_log.h"
+#include "display_mgr_errors.h"
 #include "display_power_mgr_client.h"
 #include "extract_napi_args.h"
 #include "ipc_sync_call.h"
@@ -38,15 +40,6 @@ const char* const CALLER_ID_PREFIX = "BrightnessNapi_";
 const char* const EVENT_TASK_NAME = "BrightnessAutoMode";
 const char* const JSON_DISPLAY_ID = "displayId";
 const char* const JSON_EVENT = "event";
-const int32_t REGISTER_INVALID_ARGS = -1;
-const int32_t REGISTER_IPC_FAILED = -2;
-
-napi_value CreateInt32(napi_env env, int32_t value)
-{
-    napi_value result = nullptr;
-    napi_create_int32(env, value, &result);
-    return result;
-}
 
 // Returns the parsed display id; nullopt when the field is absent, null or invalid.
 std::optional<uint32_t> ParseDisplayId(const cJSON* item)
@@ -90,7 +83,7 @@ bool ParseAutoModeEvent(const std::string& params, uint32_t expectedDisplayId, b
     }
     std::optional<uint32_t> displayId = ParseDisplayId(cJSON_GetObjectItemCaseSensitive(root, JSON_DISPLAY_ID));
     std::optional<bool> event = ParseEvent(cJSON_GetObjectItemCaseSensitive(root, JSON_EVENT));
-    bool parsed = event.has_value() && (!displayId.has_value() || *displayId == expectedDisplayId);
+    bool parsed = event.has_value() && displayId == expectedDisplayId;
     if (parsed) {
         enabled = *event;
     }
@@ -98,21 +91,40 @@ bool ParseAutoModeEvent(const std::string& params, uint32_t expectedDisplayId, b
     return parsed;
 }
 
-std::pair<int32_t, sptr<AutoModeListenerStub>> TryRegisterService(uint32_t displayId,
-    const std::string& callerId)
+bool IsSameCallback(napi_env env, napi_ref ref, napi_value callback)
 {
-    auto result = TrySyncCallWithTimeout([displayId, callerId]() {
+    if (ref == nullptr || callback == nullptr) {
+        return false;
+    }
+    napi_value existing = nullptr;
+    if (napi_get_reference_value(env, ref, &existing) != napi_ok || existing == nullptr) {
+        return false;
+    }
+    bool equal = false;
+    return napi_strict_equals(env, existing, callback, &equal) == napi_ok && equal;
+}
+
+std::pair<int32_t, sptr<AutoModeListenerStub>> TryRegisterService(uint32_t displayId, const std::string& callerId)
+{
+    auto abandoned = std::make_shared<std::atomic<bool>>(false);
+    auto result = TrySyncCallWithTimeout([displayId, callerId, abandoned]() {
         sptr<AutoModeListenerStub> stub = new (std::nothrow) AutoModeListenerStub(displayId);
-        int32_t ret = REGISTER_INVALID_ARGS;
+        int32_t ret = static_cast<int32_t>(DisplayErrors::ERR_CONNECTION_FAIL);
         if (stub.GetRefPtr() != nullptr) {
             ret = DisplayPowerMgrClient::GetInstance().RegisterDataChangeListener(
                 stub, DisplayDataChangeListenerType::AUTO_ADJUST_SWITCH, callerId, "", displayId);
         }
+        if (ret == 0 && abandoned->load()) {
+            DisplayPowerMgrClient::GetInstance().UnregisterDataChangeListener(
+                DisplayDataChangeListenerType::AUTO_ADJUST_SWITCH, callerId, displayId);
+            stub = nullptr;
+        }
         return std::make_pair(ret, stub);
     }, "RegisterAutoModeListener");
     if (!result.has_value()) {
+        abandoned->store(true);
         DISPLAY_HILOGE(COMP_FWK, "Register auto mode listener timeout, displayId=%{public}u", displayId);
-        return std::make_pair(REGISTER_IPC_FAILED, sptr<AutoModeListenerStub>());
+        return std::make_pair(static_cast<int32_t>(DisplayErrors::ERR_CONNECTION_FAIL), sptr<AutoModeListenerStub>());
     }
     return *result;
 }
@@ -126,6 +138,11 @@ void TryUnregisterService(uint32_t displayId, const std::string& callerId)
     if (!result.has_value()) {
         DISPLAY_HILOGE(COMP_FWK, "Unregister auto mode listener timeout, displayId=%{public}u", displayId);
     }
+}
+
+napi_value ThrowRegisterResult(napi_env env, bool success)
+{
+    return success ? nullptr : Brightness::ThrowNapiError(env, DisplayErrors::ERR_CONNECTION_FAIL);
 }
 } // namespace
 
@@ -148,190 +165,130 @@ BrightnessListenerManager& BrightnessListenerManager::GetInstance()
 
 napi_value BrightnessListenerManager::Register(napi_env env, napi_callback_info info)
 {
-    auto [isOk, callback, displayId] =
-        NapiArgs::ExtractNapiArgs<NapiArgs::NapiCallback, std::optional<uint32_t>>(env, info);
+    auto [isOk, callback] = NapiArgs::ExtractNapiArgs<NapiArgs::NapiCallback>(env, info);
     if (!isOk) {
-        DISPLAY_HILOGW(COMP_FWK, "Register auto mode listener: invalid callback or display id");
+        DISPLAY_HILOGW(COMP_FWK, "Register auto mode listener: invalid callback");
         return Brightness::ThrowNapiError(env, DisplayErrors::ERR_PARAM_INVALID);
     }
-    return CreateInt32(env, RegisterListener(env, callback.value, displayId.value_or(0)));
+    return ThrowRegisterResult(env, RegisterListener(env, callback.value, 0));
+}
+
+napi_value BrightnessListenerManager::RegisterByDisplayId(napi_env env, napi_callback_info info)
+{
+    auto [isOk, displayId, callback] = NapiArgs::ExtractNapiArgs<uint32_t, NapiArgs::NapiCallback>(env, info);
+    if (!isOk) {
+        DISPLAY_HILOGW(COMP_FWK, "Register auto mode listener: invalid display id or callback");
+        return Brightness::ThrowNapiError(env, DisplayErrors::ERR_PARAM_INVALID);
+    }
+    return ThrowRegisterResult(env, RegisterListener(env, callback.value, displayId));
 }
 
 napi_value BrightnessListenerManager::Unregister(napi_env env, napi_callback_info info)
 {
-    auto [isOk, listenerId] = NapiArgs::ExtractNapiArgs<int32_t>(env, info);
+    auto [isOk, callback] = NapiArgs::ExtractNapiArgs<std::optional<NapiArgs::NapiCallback>>(env, info);
     if (!isOk) {
-        DISPLAY_HILOGW(COMP_FWK, "Unregister auto mode listener: invalid listener id");
+        DISPLAY_HILOGW(COMP_FWK, "Unregister auto mode listener: invalid callback");
         return Brightness::ThrowNapiError(env, DisplayErrors::ERR_PARAM_INVALID);
     }
-    UnregisterListener(env, listenerId);
+    bool hasCallback = callback.has_value();
+    UnregisterListener(env, hasCallback ? callback->value : nullptr, hasCallback, 0);
     return nullptr;
 }
 
-// Caller must hold mutex_. Returns the existing listener id, or REGISTER_INVALID_ARGS.
-int32_t BrightnessListenerManager::FindExistingListener(napi_env env, napi_value callback, uint32_t displayId) const
+napi_value BrightnessListenerManager::UnregisterByDisplayId(napi_env env, napi_callback_info info)
 {
-    for (const auto& [id, info] : listeners_) {
-        if (info.env != env || info.displayId != displayId || info.ref == nullptr) {
-            continue;
-        }
-        napi_value existing = nullptr;
-        if (napi_get_reference_value(env, info.ref, &existing) != napi_ok || existing == nullptr) {
-            continue;
-        }
-        bool equal = false;
-        if (napi_strict_equals(env, existing, callback, &equal) == napi_ok && equal) {
-            return id;
-        }
+    auto [isOk, displayId, callback] =
+        NapiArgs::ExtractNapiArgs<uint32_t, std::optional<NapiArgs::NapiCallback>>(env, info);
+    if (!isOk) {
+        DISPLAY_HILOGW(COMP_FWK, "Unregister auto mode listener: invalid display id or callback");
+        return Brightness::ThrowNapiError(env, DisplayErrors::ERR_PARAM_INVALID);
     }
-    return REGISTER_INVALID_ARGS;
+    bool hasCallback = callback.has_value();
+    UnregisterListener(env, hasCallback ? callback->value : nullptr, hasCallback, displayId);
+    return nullptr;
 }
 
-// Registers the local listener: dedup, reserve the per-display registration, keep the callback ref.
-BrightnessListenerManager::PreparedListener BrightnessListenerManager::PrepareListener(
-    napi_env env, napi_value callback, uint32_t displayId)
+// Caller must hold mutex_. Returns true when the same callback is already registered on the display.
+bool BrightnessListenerManager::FindExistingListener(napi_env env, napi_value callback,
+    uint32_t displayId) const
 {
-    PreparedListener prepared;
-    std::unique_lock<std::mutex> lock(mutex_);
-    EnsureCleanupHook(env);
-
-    int32_t existing = FindExistingListener(env, callback, displayId);
-    if (existing >= 0) {
-        prepared.listenerId = existing;
-        return prepared;
+    auto displayIt = displays_.find(displayId);
+    if (displayIt == displays_.end()) {
+        return false;
     }
-
-    // Another env may already be registering this display; wait for it to settle.
-    auto regIt = registrations_.find(displayId);
-    if (regIt != registrations_.end() && regIt->second.pending) {
-        bool settled = registrationCv_.wait_for(lock, std::chrono::milliseconds(DEFAULT_IPC_WAIT_TIME_MS),
-            [this, displayId]() {
-                auto it = registrations_.find(displayId);
-                return it == registrations_.end() || !it->second.pending;
-            });
-        if (!settled) {
-            DISPLAY_HILOGW(COMP_FWK, "Wait for pending registration timeout, displayId=%{public}u", displayId);
-            return prepared;
+    for (const auto& item : displayIt->second.listeners) {
+        if (item.second.env == env && IsSameCallback(env, item.second.ref, callback)) {
+            return true;
         }
-        regIt = registrations_.find(displayId);
     }
-    if (regIt == registrations_.end()) {
-        prepared.callerId = std::string(CALLER_ID_PREFIX) + std::to_string(nextListenerId_);
-        registrations_[displayId] = RegistrationInfo {prepared.callerId, sptr<AutoModeListenerStub>(), true};
-    }
-
-    if (napi_create_reference(env, callback, 1, &prepared.ref) != napi_ok) {
-        DISPLAY_HILOGE(COMP_FWK, "Failed to create auto mode callback reference");
-        if (!prepared.callerId.empty()) {
-            registrations_.erase(displayId);
-            registrationCv_.notify_all();
-        }
-        prepared.ref = nullptr;
-        return prepared;
-    }
-
-    prepared.listenerId = nextListenerId_++;
-    listeners_[prepared.listenerId] = ListenerInfo {displayId, env, prepared.ref};
-    return prepared;
+    return false;
 }
 
-// Applies the service registration result: keep the reservation on success, roll it back on failure.
-BrightnessListenerManager::CommitResult BrightnessListenerManager::CommitRegistration(uint32_t displayId,
-    const std::string& callerId, int32_t listenerId, const ServiceRegisterResult& outcome)
+// Caller must hold mutex_. The whole registration, including the blocking IPC, runs under the lock so
+// register/unregister calls are executed one after another.
+bool BrightnessListenerManager::RegisterListener(napi_env env, napi_value callback, uint32_t displayId)
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    CommitResult result;
-    auto regIt = registrations_.find(displayId);
-    if (outcome.first != 0) {
-        if (regIt != registrations_.end() && regIt->second.callerId == callerId) {
-            registrations_.erase(regIt);
-        }
-        listeners_.erase(listenerId);
-        return result;
+    EnsureCleanupHook(env);
+    if (FindExistingListener(env, callback, displayId)) {
+        DISPLAY_HILOGI(COMP_FWK, "Auto mode listener already registered, displayId=%{public}u", displayId);
+        return true;
     }
-
-    if (regIt != registrations_.end() && regIt->second.callerId == callerId) {
-        regIt->second.stub = outcome.second;
-        regIt->second.pending = false;
-        // Every local listener went away while we were registering.
-        result.orphan = !HasListenerOnDisplay(displayId);
-        if (result.orphan) {
-            registrations_.erase(regIt);
-        }
-    } else {
-        result.orphan = true;
+    napi_ref ref = nullptr;
+    if (napi_create_reference(env, callback, 1, &ref) != napi_ok) {
+        DISPLAY_HILOGE(COMP_FWK, "Failed to create auto mode callback reference");
+        return false;
     }
-    result.committed = true;
-    return result;
-}
-
-int32_t BrightnessListenerManager::RegisterListener(napi_env env, napi_value callback, uint32_t displayId)
-{
-    PreparedListener prepared = PrepareListener(env, callback, displayId);
-    if (prepared.listenerId < 0) {
-        return prepared.listenerId;
-    }
-
-    if (!prepared.callerId.empty()) {
-        // Blocking IPC must stay outside the lock.
-        auto outcome = TryRegisterService(displayId, prepared.callerId);
-        CommitResult commit = CommitRegistration(displayId, prepared.callerId, prepared.listenerId, outcome);
-        // The reservation is no longer pending on either path; wake anyone waiting on it.
-        registrationCv_.notify_all();
-        if (!commit.committed) {
-            napi_delete_reference(env, prepared.ref);
+    auto displayIt = displays_.find(displayId);
+    if (displayIt == displays_.end()) {
+        std::string callerId = std::string(CALLER_ID_PREFIX) + std::to_string(nextListenerId_);
+        auto outcome = TryRegisterService(displayId, callerId);
+        if (outcome.first != 0 || outcome.second == nullptr) {
             DISPLAY_HILOGE(COMP_FWK, "Register auto mode listener failed: %{public}d, displayId=%{public}u",
                 outcome.first, displayId);
-            return outcome.first == REGISTER_INVALID_ARGS ? REGISTER_INVALID_ARGS : REGISTER_IPC_FAILED;
-        }
-        if (commit.orphan) {
-            TryUnregisterService(displayId, prepared.callerId);
-        }
-    }
-
-    DISPLAY_HILOGI(COMP_FWK, "Register auto mode listener: id=%{public}d, displayId=%{public}u",
-        prepared.listenerId, displayId);
-    return prepared.listenerId;
-}
-
-bool BrightnessListenerManager::UnregisterListener(napi_env env, int32_t listenerId)
-{
-    napi_ref ref = nullptr;
-    uint32_t displayId = 0;
-    std::string callerId;
-    bool releaseService = false;
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = listeners_.find(listenerId);
-        if (it == listeners_.end() || it->second.env != env) {
-            DISPLAY_HILOGW(COMP_FWK, "Unregister auto mode listener: id=%{public}d not found", listenerId);
+            napi_delete_reference(env, ref);
             return false;
         }
-
-        ref = it->second.ref;
-        displayId = it->second.displayId;
-        listeners_.erase(it);
-        if (!HasListenerOnDisplay(displayId)) {
-            auto regIt = registrations_.find(displayId);
-            // A pending registration is released by the registering thread once it notices there is no
-            // listener left on this display.
-            if (regIt != registrations_.end() && !regIt->second.pending) {
-                callerId = regIt->second.callerId;
-                registrations_.erase(regIt);
-                releaseService = true;
-            }
-        }
+        displayIt = displays_.emplace(displayId, DisplayListeners {callerId, outcome.second, {}}).first;
     }
-
-    if (ref != nullptr) {
-        napi_delete_reference(env, ref);
-    }
-    if (releaseService) {
-        TryUnregisterService(displayId, callerId);
-    }
-    DISPLAY_HILOGI(COMP_FWK, "Unregister auto mode listener: id=%{public}d, displayId=%{public}u",
+    int32_t listenerId = nextListenerId_++;
+    displayIt->second.listeners[listenerId] = ListenerInfo {env, ref};
+    DISPLAY_HILOGI(COMP_FWK, "Register auto mode listener: id=%{public}d, displayId=%{public}u",
         listenerId, displayId);
     return true;
+}
+
+// Caller must hold mutex_. Removes the callbacks matching env/displayId (and callback when given). The
+// service registration is released once no callback is left on the display.
+void BrightnessListenerManager::UnregisterListener(napi_env env, napi_value callback, bool hasCallback,
+    uint32_t displayId)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto displayIt = displays_.find(displayId);
+    if (displayIt == displays_.end()) {
+        DISPLAY_HILOGW(COMP_FWK, "Unregister auto mode listener: displayId=%{public}u not found", displayId);
+        return;
+    }
+    bool found = false;
+    auto& listeners = displayIt->second.listeners;
+    for (auto it = listeners.begin(); it != listeners.end();) {
+        if (it->second.env != env || (hasCallback && !IsSameCallback(env, it->second.ref, callback))) {
+            ++it;
+            continue;
+        }
+        found = true;
+        if (it->second.ref != nullptr) {
+            napi_delete_reference(env, it->second.ref);
+        }
+        it = listeners.erase(it);
+    }
+    if (listeners.empty()) {
+        std::string callerId = displayIt->second.callerId;
+        displays_.erase(displayIt);
+        TryUnregisterService(displayId, callerId);
+    }
+    DISPLAY_HILOGI(COMP_FWK, "Unregister auto mode listener: displayId=%{public}u, byCallback=%{public}d,"
+        " found=%{public}d", displayId, hasCallback, found);
 }
 
 void BrightnessListenerManager::Dispatch(uint32_t displayId, bool enabled)
@@ -339,16 +296,17 @@ void BrightnessListenerManager::Dispatch(uint32_t displayId, bool enabled)
     std::vector<std::pair<napi_env, int32_t>> targets;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        for (const auto& [listenerId, info] : listeners_) {
-            if (info.displayId == displayId) {
-                targets.emplace_back(info.env, listenerId);
-            }
+        auto displayIt = displays_.find(displayId);
+        if (displayIt == displays_.end()) {
+            return;
+        }
+        for (const auto& [listenerId, info] : displayIt->second.listeners) {
+            targets.emplace_back(info.env, listenerId);
         }
     }
-
     for (const auto& target : targets) {
-        auto task = [env = target.first, listenerId = target.second, enabled]() {
-            BrightnessListenerManager::GetInstance().InvokeCallback(env, listenerId, enabled);
+        auto task = [env = target.first, listenerId = target.second, displayId, enabled]() {
+            BrightnessListenerManager::GetInstance().InvokeCallback(env, displayId, listenerId, enabled);
         };
         if (napi_send_event(target.first, task, napi_eprio_low, EVENT_TASK_NAME) != napi_ok) {
             DISPLAY_HILOGW(COMP_FWK, "Failed to post auto mode event, listenerId=%{public}d", target.second);
@@ -356,18 +314,22 @@ void BrightnessListenerManager::Dispatch(uint32_t displayId, bool enabled)
     }
 }
 
-void BrightnessListenerManager::InvokeCallback(napi_env env, int32_t listenerId, bool enabled)
+void BrightnessListenerManager::InvokeCallback(napi_env env, uint32_t displayId, int32_t listenerId,
+    bool enabled)
 {
     napi_ref ref = nullptr;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        auto it = listeners_.find(listenerId);
-        if (it == listeners_.end() || it->second.env != env || it->second.ref == nullptr) {
+        auto displayIt = displays_.find(displayId);
+        if (displayIt == displays_.end()) {
+            return;
+        }
+        auto it = displayIt->second.listeners.find(listenerId);
+        if (it == displayIt->second.listeners.end() || it->second.env != env || it->second.ref == nullptr) {
             return;
         }
         ref = it->second.ref;
     }
-
     napi_handle_scope scope = nullptr;
     if (napi_open_handle_scope(env, &scope) != napi_ok) {
         return;
@@ -417,49 +379,32 @@ void BrightnessListenerManager::CleanupHook(void* arg)
 
 void BrightnessListenerManager::OnEnvDestroy(napi_env env)
 {
-    std::vector<napi_ref> refs;
-    std::vector<std::pair<uint32_t, std::string>> releases;
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        hookedEnvs_.erase(env);
+    std::lock_guard<std::mutex> lock(mutex_);
+    hookedEnvs_.erase(env);
 
-        std::set<uint32_t> affectedDisplays;
-        for (auto it = listeners_.begin(); it != listeners_.end();) {
+    std::vector<std::pair<uint32_t, std::string>> releases;
+    for (auto displayIt = displays_.begin(); displayIt != displays_.end();) {
+        auto& listeners = displayIt->second.listeners;
+        for (auto it = listeners.begin(); it != listeners.end();) {
             if (it->second.env != env) {
                 ++it;
                 continue;
             }
-            affectedDisplays.insert(it->second.displayId);
             if (it->second.ref != nullptr) {
-                refs.push_back(it->second.ref);
+                napi_delete_reference(env, it->second.ref);
             }
-            it = listeners_.erase(it);
+            it = listeners.erase(it);
         }
-
-        for (uint32_t displayId : affectedDisplays) {
-            if (HasListenerOnDisplay(displayId)) {
-                continue;
-            }
-            auto regIt = registrations_.find(displayId);
-            if (regIt != registrations_.end() && !regIt->second.pending) {
-                releases.emplace_back(displayId, regIt->second.callerId);
-                registrations_.erase(regIt);
-            }
+        if (listeners.empty()) {
+            releases.emplace_back(displayIt->first, displayIt->second.callerId);
+            displayIt = displays_.erase(displayIt);
+        } else {
+            ++displayIt;
         }
-    }
-
-    for (napi_ref ref : refs) {
-        napi_delete_reference(env, ref);
     }
     for (const auto& [displayId, callerId] : releases) {
         TryUnregisterService(displayId, callerId);
     }
-}
-
-bool BrightnessListenerManager::HasListenerOnDisplay(uint32_t displayId) const
-{
-    return std::any_of(listeners_.begin(), listeners_.end(),
-        [displayId](const auto& item) { return item.second.displayId == displayId; });
 }
 } // namespace DisplayPowerMgr
 } // namespace OHOS

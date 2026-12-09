@@ -57,8 +57,7 @@ std::map<DisplayErrors, std::string> Brightness::Result::errorTable_ = {
     {DisplayErrors::ERR_CONNECTION_FAIL,   "Failed to connect to the service."},
     {DisplayErrors::ERR_PERMISSION_DENIED, "Permission is denied"             },
     {DisplayErrors::ERR_SYSTEM_API_DENIED, "System permission is denied"      },
-    {DisplayErrors::ERR_PARAM_INVALID,     "Invalid input parameter."         },
-    {DisplayErrors::ERR_STATE_CHANGE_FAILED, "Failed to change state"          }
+    {DisplayErrors::ERR_PARAM_INVALID,     "Invalid input parameter."         }
 };
 
 Brightness::Brightness(napi_env env, std::shared_ptr<RunningLock> runningLock) : env_(env), runningLock_(runningLock) {}
@@ -93,7 +92,7 @@ napi_value Brightness::SetValue(napi_callback_info& info)
         NapiArgs::ExtractNapiArgs<double, std::optional<bool>, std::optional<uint32_t>>(env_, info);
     if (!isOk) {
         DISPLAY_HILOGW(COMP_FWK, "Failed to get the input number");
-        return ThrowNapiError(env_, DisplayErrors::ERR_PARAM_INVALID);
+        return result_.ThrowError(env_, DisplayErrors::ERR_PARAM_INVALID);
     }
     // Legacy behaviour: a fractional brightness is truncated (89.7 -> 89) after clamping it into the valid
     // range, so the double -> int32_t conversion can never overflow.
@@ -108,11 +107,11 @@ napi_value Brightness::SetValue(napi_callback_info& info)
         return DisplayPowerMgrClient::GetInstance().SetBrightness(clamped, id, isContinuous);
     }, "SetValue");
     if (!result.has_value()) {
-        return ThrowNapiError(env_, DisplayErrors::ERR_CONNECTION_FAIL);
+        return result_.ThrowError(env_, DisplayErrors::ERR_CONNECTION_FAIL);
     }
     if (!*result) {
         DisplayErrors error = DisplayPowerMgrClient::GetInstance().GetError();
-        return ThrowNapiError(env_, error == DisplayErrors::ERR_OK ? DisplayErrors::ERR_STATE_CHANGE_FAILED : error);
+        return result_.ThrowError(env_, error == DisplayErrors::ERR_OK ? DisplayErrors::ERR_CONNECTION_FAIL : error);
     }
     return nullptr;
 }
@@ -122,7 +121,7 @@ napi_value Brightness::SetAutoModeEnabled(napi_callback_info& info)
     auto [isOk, enable, displayId] = NapiArgs::ExtractNapiArgs<bool, std::optional<uint32_t>>(env_, info);
     if (!isOk) {
         DISPLAY_HILOGW(COMP_FWK, "Failed to get the auto mode parameter");
-        return ThrowNapiError(env_, DisplayErrors::ERR_PARAM_INVALID);
+        return result_.ThrowError(env_, DisplayErrors::ERR_PARAM_INVALID);
     }
 
     uint32_t id = displayId.value_or(0);
@@ -131,11 +130,8 @@ napi_value Brightness::SetAutoModeEnabled(napi_callback_info& info)
     auto result = TrySyncCallWithTimeout([autoModeEnabled, id]() {
         return DisplayPowerMgrClient::GetInstance().AutoAdjustBrightness(autoModeEnabled, id);
     }, "SetAutoModeEnabled");
-    if (!result.has_value()) {
-        return ThrowNapiError(env_, DisplayErrors::ERR_CONNECTION_FAIL);
-    }
-    if (!*result) {
-        return ThrowNapiError(env_, DisplayErrors::ERR_STATE_CHANGE_FAILED);
+    if (!result.has_value() || !*result) {
+        return result_.ThrowError(env_, DisplayErrors::ERR_CONNECTION_FAIL);
     }
     return nullptr;
 }
@@ -145,7 +141,7 @@ napi_value Brightness::GetAutoModeEnabled(napi_callback_info& info)
     auto [isOk, displayId] = NapiArgs::ExtractNapiArgs<std::optional<uint32_t>>(env_, info);
     if (!isOk) {
         DISPLAY_HILOGW(COMP_FWK, "Failed to get the display id parameter");
-        return ThrowNapiError(env_, DisplayErrors::ERR_PARAM_INVALID);
+        return result_.ThrowError(env_, DisplayErrors::ERR_PARAM_INVALID);
     }
 
     uint32_t id = displayId.value_or(0);
@@ -153,7 +149,7 @@ napi_value Brightness::GetAutoModeEnabled(napi_callback_info& info)
         return DisplayPowerMgrClient::GetInstance().IsAutoAdjustBrightness(id);
     }, "GetAutoModeEnabled");
     if (!result.has_value()) {
-        return ThrowNapiError(env_, DisplayErrors::ERR_CONNECTION_FAIL);
+        return result_.ThrowError(env_, DisplayErrors::ERR_CONNECTION_FAIL);
     }
     napi_value enabled = nullptr;
     napi_get_boolean(env_, *result, &enabled);
@@ -162,8 +158,7 @@ napi_value Brightness::GetAutoModeEnabled(napi_callback_info& info)
 
 napi_value Brightness::ThrowNapiError(napi_env env, DisplayErrors code)
 {
-    Result result;
-    return result.ThrowError(env, code);
+    return Result().ThrowError(env, code);
 }
 
 void Brightness::SystemSetValue()
@@ -384,11 +379,6 @@ void Brightness::BrightnessInfo::ScreenOn(bool keep, std::shared_ptr<RunningLock
         DISPLAY_HILOGD(COMP_FWK, "Keep screen on, keep: %{public}d, isUsed: %{public}d", keep, runningLock->IsUsed());
         keep ? runningLock->Lock() : runningLock->UnLock();
     }
-}
-
-DisplayErrors Brightness::BrightnessInfo::GetServiceError() const
-{
-    return DisplayPowerMgrClient::GetInstance().GetError();
 }
 
 void Brightness::ExecuteCallback()

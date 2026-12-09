@@ -16,13 +16,11 @@
 #ifndef POWERMGR_BRIGHTNESS_LISTENER_H
 #define POWERMGR_BRIGHTNESS_LISTENER_H
 
-#include <condition_variable>
 #include <cstdint>
 #include <map>
 #include <mutex>
 #include <set>
 #include <string>
-#include <utility>
 
 #include "napi/native_api.h"
 
@@ -51,17 +49,20 @@ private:
  * same display share that single service registration. The service registration is dropped once the last
  * JS listener of that display is gone (or its napi_env is destroyed).
  *
- * No blocking IPC is ever performed while mutex_ is held: the lock only guards the maps below, and the
- * service calls run outside it through TrySyncCallWithTimeout.
+ * Registering and unregistering are serialised: the whole operation, including the blocking IPC, is
+ * performed while mutex_ is held, so a second register/unregister only starts after the previous one
+ * returned. This keeps the registry free of in-flight registration state.
  */
 class BrightnessListenerManager {
 public:
     static BrightnessListenerManager& GetInstance();
 
     napi_value Register(napi_env env, napi_callback_info info);
+    napi_value RegisterByDisplayId(napi_env env, napi_callback_info info);
     napi_value Unregister(napi_env env, napi_callback_info info);
+    napi_value UnregisterByDisplayId(napi_env env, napi_callback_info info);
     void Dispatch(uint32_t displayId, bool enabled);
-    void InvokeCallback(napi_env env, int32_t listenerId, bool enabled);
+    void InvokeCallback(napi_env env, uint32_t displayId, int32_t listenerId, bool enabled);
 
 private:
     BrightnessListenerManager() = default;
@@ -70,45 +71,25 @@ private:
     BrightnessListenerManager& operator=(const BrightnessListenerManager&) = delete;
 
     struct ListenerInfo {
-        uint32_t displayId;
         napi_env env;
         napi_ref ref;
     };
-    struct RegistrationInfo {
+    struct DisplayListeners {
         std::string callerId;
         sptr<AutoModeListenerStub> stub;
-        bool pending {false};
+        std::map<int32_t, ListenerInfo> listeners;
     };
 
-    struct PreparedListener {
-        int32_t listenerId {-1};
-        napi_ref ref {nullptr};
-        // Non-empty only when this call must create the service-side registration.
-        std::string callerId;
-    };
-
-    using ServiceRegisterResult = std::pair<int32_t, sptr<AutoModeListenerStub>>;
-    struct CommitResult {
-        bool committed {false};
-        bool orphan {false};
-    };
-
-    int32_t RegisterListener(napi_env env, napi_value callback, uint32_t displayId);
-    int32_t FindExistingListener(napi_env env, napi_value callback, uint32_t displayId) const;
-    PreparedListener PrepareListener(napi_env env, napi_value callback, uint32_t displayId);
-    CommitResult CommitRegistration(uint32_t displayId, const std::string& callerId, int32_t listenerId,
-        const ServiceRegisterResult& outcome);
-    bool UnregisterListener(napi_env env, int32_t listenerId);
+    bool RegisterListener(napi_env env, napi_value callback, uint32_t displayId);
+    void UnregisterListener(napi_env env, napi_value callback, bool hasCallback, uint32_t displayId);
+    bool FindExistingListener(napi_env env, napi_value callback, uint32_t displayId) const;
     void OnEnvDestroy(napi_env env);
     void EnsureCleanupHook(napi_env env);
-    bool HasListenerOnDisplay(uint32_t displayId) const;
     static void CleanupHook(void* arg);
 
     std::mutex mutex_;
-    std::condition_variable registrationCv_;
     int32_t nextListenerId_ {30000};
-    std::map<int32_t, ListenerInfo> listeners_;
-    std::map<uint32_t, RegistrationInfo> registrations_;
+    std::map<uint32_t, DisplayListeners> displays_;
     std::set<napi_env> hookedEnvs_;
 };
 } // namespace DisplayPowerMgr

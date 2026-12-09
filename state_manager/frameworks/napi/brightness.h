@@ -86,7 +86,6 @@ private:
         int32_t GetAutoMode() const;
         bool SetAutoMode(bool mode);
         void ScreenOn(bool keep, std::shared_ptr<PowerMgr::RunningLock>& runningLock);
-        DisplayErrors GetServiceError() const;
     };
 
     void ExecuteCallback();

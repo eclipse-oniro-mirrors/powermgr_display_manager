@@ -220,14 +220,24 @@ static napi_value GetAutoModeEnabled(napi_env env, napi_callback_info info)
     return brightness.GetAutoModeEnabled(info);
 }
 
-static napi_value RegisterAutoModeChangeListener(napi_env env, napi_callback_info info)
+static napi_value OnAutoModeChange(napi_env env, napi_callback_info info)
 {
     return BrightnessListenerManager::GetInstance().Register(env, info);
 }
 
-static napi_value UnregisterAutoModeChangeListener(napi_env env, napi_callback_info info)
+static napi_value OnAutoModeChangeByDisplayId(napi_env env, napi_callback_info info)
+{
+    return BrightnessListenerManager::GetInstance().RegisterByDisplayId(env, info);
+}
+
+static napi_value OffAutoModeChange(napi_env env, napi_callback_info info)
 {
     return BrightnessListenerManager::GetInstance().Unregister(env, info);
+}
+
+static napi_value OffAutoModeChangeByDisplayId(napi_env env, napi_callback_info info)
+{
+    return BrightnessListenerManager::GetInstance().UnregisterByDisplayId(env, info);
 }
 
 EXTERN_C_START
@@ -249,8 +259,10 @@ static napi_value Init(napi_env env, napi_value exports)
         DECLARE_NAPI_FUNCTION("isCareModeSupport", IsCareModeSupport),
         DECLARE_NAPI_FUNCTION("setAutoModeEnabled", SetAutoModeEnabled),
         DECLARE_NAPI_FUNCTION("getAutoModeEnabled", GetAutoModeEnabled),
-        DECLARE_NAPI_FUNCTION("registerAutoModeChangeListener", RegisterAutoModeChangeListener),
-        DECLARE_NAPI_FUNCTION("unregisterAutoModeChangeListener", UnregisterAutoModeChangeListener)
+        DECLARE_NAPI_FUNCTION("onAutoModeChange", OnAutoModeChange),
+        DECLARE_NAPI_FUNCTION("onAutoModeChangeByDisplayId", OnAutoModeChangeByDisplayId),
+        DECLARE_NAPI_FUNCTION("offAutoModeChange", OffAutoModeChange),
+        DECLARE_NAPI_FUNCTION("offAutoModeChangeByDisplayId", OffAutoModeChangeByDisplayId)
     };
 
     NAPI_CALL(env, napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc));
