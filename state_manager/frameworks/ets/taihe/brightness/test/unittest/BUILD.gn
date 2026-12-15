@@ -22,6 +22,7 @@ config("module_private_config") {
 
   include_dirs = [
     "${taihe_generated_file_path}/include",
+    "${root_out_dir}/obj/base/powermgr/display_manager/state_manager/frameworks/ets/taihe/brightness/run_taihe_action/taihe_repo/taihe/include",
     "${taihe_toolchain_path}/include",
     "../../include",
   ]
