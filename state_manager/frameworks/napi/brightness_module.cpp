@@ -20,14 +20,13 @@
 #include <napi/native_api.h>
 #include <napi/native_common.h>
 
-#include "new"
-#include "js_native_api.h"
-#include "js_native_api_types.h"
-
 #include "power_state_machine_info.h"
 #include "brightness.h"
+#include "brightness_listener.h"
 #include "display_common.h"
 #include "display_log.h"
+#include "display_power_mgr_client.h"
+#include "ipc_sync_call.h"
 #include "power_mgr_client.h"
 #ifdef HAS_DFX_HIVIEW_PART
 #include "xpower_event_js.h"
@@ -186,16 +185,84 @@ static napi_value SetKeepScreenOn(napi_env env, napi_callback_info info)
     return nullptr;
 }
 
+static napi_value QueryFeatureSupport(napi_env env, BrightnessFeatureType feature)
+{
+    auto result = TrySyncCallWithTimeout([feature]() {
+        return DisplayPowerMgrClient::GetInstance().GetFeatureSupport(feature);
+    }, "GetFeatureSupport");
+    if (!result.has_value()) {
+        return Brightness::ThrowNapiError(env, DisplayErrors::ERR_CONNECTION_FAIL);
+    }
+    napi_value supported = nullptr;
+    napi_get_boolean(env, *result, &supported);
+    return supported;
+}
+
+static napi_value IsScreenFlashSupport(napi_env env, napi_callback_info)
+{
+    return QueryFeatureSupport(env, BrightnessFeatureType::SCREEN_FLASH);
+}
+
+static napi_value IsCareModeSupport(napi_env env, napi_callback_info)
+{
+    return QueryFeatureSupport(env, BrightnessFeatureType::CARE_MODE);
+}
+
+static napi_value SetAutoModeEnabled(napi_env env, napi_callback_info info)
+{
+    Brightness brightness(env);
+    return brightness.SetAutoModeEnabled(info);
+}
+
+static napi_value GetAutoModeEnabled(napi_env env, napi_callback_info info)
+{
+    Brightness brightness(env);
+    return brightness.GetAutoModeEnabled(info);
+}
+
+static napi_value OnAutoModeChange(napi_env env, napi_callback_info info)
+{
+    return BrightnessListenerManager::GetInstance().Register(env, info);
+}
+
+static napi_value OnAutoModeChangeByDisplayId(napi_env env, napi_callback_info info)
+{
+    return BrightnessListenerManager::GetInstance().RegisterByDisplayId(env, info);
+}
+
+static napi_value OffAutoModeChange(napi_env env, napi_callback_info info)
+{
+    return BrightnessListenerManager::GetInstance().Unregister(env, info);
+}
+
+static napi_value OffAutoModeChangeByDisplayId(napi_env env, napi_callback_info info)
+{
+    return BrightnessListenerManager::GetInstance().UnregisterByDisplayId(env, info);
+}
+
 EXTERN_C_START
 static napi_value Init(napi_env env, napi_value exports)
 {
     DISPLAY_HILOGD(COMP_FWK, "brightness init");
     napi_property_descriptor desc[] = {
-        DECLARE_NAPI_FUNCTION("getValue", GetValue),
-        DECLARE_NAPI_FUNCTION("setValue", SetValue),
+        // Options object with success/fail/complete callbacks
+        DECLARE_NAPI_FUNCTION("setKeepScreenOn", SetKeepScreenOn),
         DECLARE_NAPI_FUNCTION("getMode", GetMode),
         DECLARE_NAPI_FUNCTION("setMode", SetMode),
-        DECLARE_NAPI_FUNCTION("setKeepScreenOn", SetKeepScreenOn)
+        DECLARE_NAPI_FUNCTION("getValue", GetValue),
+
+        // Dual channel: options object -> async callback, plain value -> synchronous call
+        DECLARE_NAPI_FUNCTION("setValue", SetValue),
+
+        // Synchronous only
+        DECLARE_NAPI_FUNCTION("isScreenFlashSupport", IsScreenFlashSupport),
+        DECLARE_NAPI_FUNCTION("isCareModeSupport", IsCareModeSupport),
+        DECLARE_NAPI_FUNCTION("setAutoModeEnabled", SetAutoModeEnabled),
+        DECLARE_NAPI_FUNCTION("getAutoModeEnabled", GetAutoModeEnabled),
+        DECLARE_NAPI_FUNCTION("onAutoModeChange", OnAutoModeChange),
+        DECLARE_NAPI_FUNCTION("onAutoModeChangeByDisplayId", OnAutoModeChangeByDisplayId),
+        DECLARE_NAPI_FUNCTION("offAutoModeChange", OffAutoModeChange),
+        DECLARE_NAPI_FUNCTION("offAutoModeChangeByDisplayId", OffAutoModeChangeByDisplayId)
     };
 
     NAPI_CALL(env, napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc));

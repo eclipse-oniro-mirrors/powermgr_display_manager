@@ -13,11 +13,16 @@
  * limitations under the License.
  */
 
+#include <algorithm>
+#include <optional>
+
 #include "brightness.h"
 #include "napi/native_common.h"
 #include "display_common.h"
 #include "display_log.h"
 #include "display_power_mgr_client.h"
+#include "extract_napi_args.h"
+#include "ipc_sync_call.h"
 
 using namespace OHOS::PowerMgr;
 
@@ -26,9 +31,6 @@ namespace DisplayPowerMgr {
 namespace {
 const uint32_t MAX_ARGC = 3;
 const uint32_t CALLBACK_ARGC = 1;
-const uint32_t ARGV_BRIGHTNESS_INDEX = 0;
-const uint32_t ARGV_CONTINUOUS_INDEX = 1;
-const uint32_t ARGV_DISPLAYID_INDEX = 2;
 const uint32_t ERR_DATA_INDEX = 0;
 const uint32_t ERR_CODE_INDEX = 1;
 const uint32_t MAX_FAIL_ARGC = 2;
@@ -79,67 +81,84 @@ void Brightness::GetValue()
     ExecuteCallback();
 }
 
-void Brightness::SetValue(napi_callback_info& info)
+napi_value Brightness::SetValue(napi_callback_info& info)
 {
     DISPLAY_HILOGD(FEAT_BRIGHTNESS, "Brightness interface");
-    napi_value napiBrightness = GetCallbackInfo(info, ARGV_BRIGHTNESS_INDEX, napi_number);
-    napi_value napiUndefined = GetCallbackInfo(info, ARGV_BRIGHTNESS_INDEX, napi_undefined);
-    if (napiBrightness == nullptr && napiUndefined == nullptr) {
-        result_.ThrowError(env_, DisplayErrors::ERR_PARAM_INVALID);
-        return;
-    }
-
-    int32_t value = MIN_BRIGHTNESS;
-    bool continuous = false;
-    if (napi_get_value_int32(env_, napiBrightness, &value) != napi_ok) {
-        if (napiUndefined != nullptr) {
-            return;
-        } else {
-            DISPLAY_HILOGW(COMP_FWK, "Failed to get the input number");
-            result_.ThrowError(env_, DisplayErrors::ERR_PARAM_INVALID);
-            return;
-        }
-    }
-    napi_value napiContinuous = GetCallbackInfoWithThrow(info, ARGV_CONTINUOUS_INDEX, napi_boolean);
-    if (napiContinuous != nullptr) {
-        napi_get_value_bool(env_, napiContinuous, &continuous);
-    }
-
-    uint32_t displayId = 0;
-    napi_value napiDisplayId = GetCallbackInfoWithThrow(info, ARGV_DISPLAYID_INDEX, napi_number);
-    if (napiDisplayId != nullptr) {
-        napi_get_value_uint32(env_, napiDisplayId, &displayId);
-    }
-
-    if (!brightnessInfo_.SetBrightness(value, continuous, displayId)) {
-        DisplayErrors error = brightnessInfo_.GetServiceError();
-        if (error != DisplayErrors::ERR_OK) {
-            result_.ThrowError(env_, error);
-        }
-    }
-}
-
-napi_value Brightness::GetCallbackInfoWithThrow(napi_callback_info& info, uint32_t index, napi_valuetype checkType)
-{
-    size_t argc = MAX_ARGC;
-    napi_value argv[argc];
-    napi_value thisVar = nullptr;
-    void* data = nullptr;
-    if (napi_ok != napi_get_cb_info(env_, info, &argc, argv, &thisVar, &data)) {
-        DISPLAY_HILOGW(COMP_FWK, "Failed to get the input parameter");
+    // Legacy behaviour: an explicit undefined first argument is silently ignored.
+    if (GetCallbackInfo(info, 0, napi_undefined) != nullptr) {
         return nullptr;
     }
-
-    if (argc > MAX_ARGC || index >= argc) {
-        DISPLAY_HILOGW(COMP_FWK, "parameter %{public}u is invalid", index);
-        return nullptr;
-    }
-
-    napi_value options = argv[index];
-    if (!CheckValueType(options, checkType)) {
+    auto [isOk, value, continuous, displayId] =
+        NapiArgs::ExtractNapiArgs<double, std::optional<bool>, std::optional<uint32_t>>(env_, info);
+    if (!isOk) {
+        DISPLAY_HILOGW(COMP_FWK, "Failed to get the input number");
         return result_.ThrowError(env_, DisplayErrors::ERR_PARAM_INVALID);
     }
-    return options;
+    // Legacy behaviour: a fractional brightness is truncated (89.7 -> 89) after clamping it into the valid
+    // range, so the double -> int32_t conversion can never overflow.
+    int32_t clamped = static_cast<int32_t>(
+        std::clamp(value, static_cast<double>(MIN_BRIGHTNESS), static_cast<double>(MAX_BRIGHTNESS)));
+    bool isContinuous = continuous.value_or(false);
+    uint32_t id = displayId.value_or(0);
+    DISPLAY_HILOGI(FEAT_BRIGHTNESS, "Set brightness: id=%{public}u, %{public}d, %{public}d",
+        id, clamped, isContinuous);
+
+    auto result = TrySyncCallWithTimeout([clamped, isContinuous, id]() {
+        return DisplayPowerMgrClient::GetInstance().SetBrightness(clamped, id, isContinuous);
+    }, "SetValue");
+    if (!result.has_value()) {
+        return result_.ThrowError(env_, DisplayErrors::ERR_CONNECTION_FAIL);
+    }
+    if (!*result) {
+        DisplayErrors error = DisplayPowerMgrClient::GetInstance().GetError();
+        return result_.ThrowError(env_, error == DisplayErrors::ERR_OK ? DisplayErrors::ERR_CONNECTION_FAIL : error);
+    }
+    return nullptr;
+}
+
+napi_value Brightness::SetAutoModeEnabled(napi_callback_info& info)
+{
+    auto [isOk, enable, displayId] = NapiArgs::ExtractNapiArgs<bool, std::optional<uint32_t>>(env_, info);
+    if (!isOk) {
+        DISPLAY_HILOGW(COMP_FWK, "Failed to get the auto mode parameter");
+        return result_.ThrowError(env_, DisplayErrors::ERR_PARAM_INVALID);
+    }
+
+    uint32_t id = displayId.value_or(0);
+    bool autoModeEnabled = enable;
+    DISPLAY_HILOGD(FEAT_BRIGHTNESS, "Set auto mode: id=%{public}u, enable=%{public}d", id, autoModeEnabled);
+    auto result = TrySyncCallWithTimeout([autoModeEnabled, id]() {
+        return DisplayPowerMgrClient::GetInstance().AutoAdjustBrightness(autoModeEnabled, id);
+    }, "SetAutoModeEnabled");
+    if (!result.has_value() || !*result) {
+        return result_.ThrowError(env_, DisplayErrors::ERR_CONNECTION_FAIL);
+    }
+    return nullptr;
+}
+
+napi_value Brightness::GetAutoModeEnabled(napi_callback_info& info)
+{
+    auto [isOk, displayId] = NapiArgs::ExtractNapiArgs<std::optional<uint32_t>>(env_, info);
+    if (!isOk) {
+        DISPLAY_HILOGW(COMP_FWK, "Failed to get the display id parameter");
+        return result_.ThrowError(env_, DisplayErrors::ERR_PARAM_INVALID);
+    }
+
+    uint32_t id = displayId.value_or(0);
+    auto result = TrySyncCallWithTimeout([id]() {
+        return DisplayPowerMgrClient::GetInstance().IsAutoAdjustBrightness(id);
+    }, "GetAutoModeEnabled");
+    if (!result.has_value()) {
+        return result_.ThrowError(env_, DisplayErrors::ERR_CONNECTION_FAIL);
+    }
+    napi_value enabled = nullptr;
+    napi_get_boolean(env_, *result, &enabled);
+    return enabled;
+}
+
+napi_value Brightness::ThrowNapiError(napi_env env, DisplayErrors code)
+{
+    return Result().ThrowError(env, code);
 }
 
 void Brightness::SystemSetValue()
@@ -202,7 +221,7 @@ void Brightness::SetKeepScreenOn()
 napi_value Brightness::GetCallbackInfo(napi_callback_info& info, uint32_t index, napi_valuetype checkType)
 {
     size_t argc = MAX_ARGC;
-    napi_value argv[argc];
+    napi_value argv[MAX_ARGC];
     napi_value thisVar = nullptr;
     void* data = nullptr;
     if (napi_ok != napi_get_cb_info(env_, info, &argc, argv, &thisVar, &data)) {
@@ -362,11 +381,6 @@ void Brightness::BrightnessInfo::ScreenOn(bool keep, std::shared_ptr<RunningLock
     }
 }
 
-DisplayErrors Brightness::BrightnessInfo::GetServiceError() const
-{
-    return DisplayPowerMgrClient::GetInstance().GetError();
-}
-
 void Brightness::ExecuteCallback()
 {
     bool error = result_.IsError();
@@ -380,7 +394,7 @@ void Brightness::ExecuteCallback()
     if (error) {
         DISPLAY_HILOGD(COMP_FWK, "Call the js fail method");
         size_t argc = MAX_FAIL_ARGC;
-        napi_value argv[argc];
+        napi_value argv[MAX_FAIL_ARGC];
         result_.GetError(env_, argv, argc);
         CallFunction(failRef_, argc, argv);
     }
