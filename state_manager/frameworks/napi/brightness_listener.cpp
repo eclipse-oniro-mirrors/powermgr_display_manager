@@ -15,7 +15,6 @@
 
 #include "brightness_listener.h"
 
-#include <atomic>
 #include <chrono>
 #include <memory>
 #include <new>
@@ -32,7 +31,6 @@
 #include "display_mgr_errors.h"
 #include "display_power_mgr_client.h"
 #include "extract_napi_args.h"
-#include "ipc_sync_call.h"
 
 namespace OHOS {
 namespace DisplayPowerMgr {
@@ -109,39 +107,13 @@ bool IsSameCallback(napi_env env, napi_ref ref, napi_value callback)
 
 std::pair<int32_t, sptr<AutoModeListenerStub>> TryRegisterService(uint32_t displayId, const std::string& callerId)
 {
-    auto abandoned = std::make_shared<std::atomic<bool>>(false);
-    auto result = TrySyncCallWithTimeout([displayId, callerId, abandoned]() {
-        sptr<AutoModeListenerStub> stub = new (std::nothrow) AutoModeListenerStub(displayId);
-        int32_t ret = static_cast<int32_t>(DisplayErrors::ERR_CONNECTION_FAIL);
-        if (stub.GetRefPtr() != nullptr) {
-            ret = DisplayPowerMgrClient::GetInstance().RegisterDataChangeListener(
-                stub, DisplayDataChangeListenerType::AUTO_ADJUST_SWITCH, callerId, "", displayId);
-        }
-        // The IPC may still complete after the caller timed out; undo such a registration.
-        if (ret == 0 && abandoned->load()) {
-            DisplayPowerMgrClient::GetInstance().UnregisterDataChangeListener(
-                DisplayDataChangeListenerType::AUTO_ADJUST_SWITCH, callerId, displayId);
-            stub = nullptr;
-        }
-        return std::make_pair(ret, stub);
-    }, "RegisterAutoModeListener");
-    if (!result.has_value()) {
-        abandoned->store(true);
-        DISPLAY_HILOGE(COMP_FWK, "Register auto mode listener timeout, displayId=%{public}u", displayId);
-        return std::make_pair(static_cast<int32_t>(DisplayErrors::ERR_CONNECTION_FAIL), sptr<AutoModeListenerStub>());
+    sptr<AutoModeListenerStub> stub = new (std::nothrow) AutoModeListenerStub(displayId);
+    int32_t ret = static_cast<int32_t>(DisplayErrors::ERR_CONNECTION_FAIL);
+    if (stub.GetRefPtr() != nullptr) {
+        ret = DisplayPowerMgrClient::GetInstance().RegisterDataChangeListener(
+            stub, DisplayDataChangeListenerType::AUTO_ADJUST_SWITCH, callerId, "", displayId);
     }
-    return *result;
-}
-
-void TryUnregisterService(uint32_t displayId, const std::string& callerId)
-{
-    auto result = TrySyncCallWithTimeout([displayId, callerId]() {
-        return DisplayPowerMgrClient::GetInstance().UnregisterDataChangeListener(
-            DisplayDataChangeListenerType::AUTO_ADJUST_SWITCH, callerId, displayId);
-    }, "UnregisterAutoModeListener");
-    if (!result.has_value()) {
-        DISPLAY_HILOGE(COMP_FWK, "Unregister auto mode listener timeout, displayId=%{public}u", displayId);
-    }
+    return std::make_pair(ret, stub);
 }
 
 napi_value ThrowRegisterResult(napi_env env, bool success)
@@ -301,7 +273,8 @@ void BrightnessListenerManager::UnregisterListener(napi_env env, napi_value call
     DISPLAY_HILOGI(COMP_FWK, "Unregister auto mode listener: displayId=%{public}u, byCallback=%{public}d,"
         " found=%{public}d", displayId, hasCallback, found);
     if (callerIdToRelease.has_value()) {
-        TryUnregisterService(displayId, *callerIdToRelease);
+        DisplayPowerMgrClient::GetInstance().UnregisterDataChangeListener(
+            DisplayDataChangeListenerType::AUTO_ADJUST_SWITCH, *callerIdToRelease, displayId);
     }
 }
 
@@ -419,7 +392,8 @@ void BrightnessListenerManager::OnEnvDestroy(napi_env env)
         }
     }
     for (const auto& [displayId, callerId] : releases) {
-        TryUnregisterService(displayId, callerId);
+        DisplayPowerMgrClient::GetInstance().UnregisterDataChangeListener(
+            DisplayDataChangeListenerType::AUTO_ADJUST_SWITCH, callerId, displayId);
     }
 }
 } // namespace DisplayPowerMgr
