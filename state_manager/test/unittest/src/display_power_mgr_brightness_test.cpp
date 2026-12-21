@@ -987,18 +987,18 @@ HWTEST_F(DisplayPowerMgrBrightnessTest, DisplayPowerMgrSetMaxBrightnessNit001, T
  */
 HWTEST_F(DisplayPowerMgrBrightnessTest, DisplayPowerMgrSetMaxBrightnessNit002, TestSize.Level0)
 {
-    const uint32_t SET_BRIGHTNESS = 150; // mapping nit = 350
-    const uint32_t SET_BRIGHTNESS_NIT = 350;
+    const uint32_t SET_BRIGHTNESS = 150;
     DisplayPowerMgrClient::GetInstance().SetBrightness(SET_BRIGHTNESS);
     usleep(CMD_EXECUTION_DELAY);
 
-    const uint32_t SET_MAX_BRIGHTNESS_NIT = 469; // mapping level = 200;
-    bool ret = DisplayPowerMgrClient::GetInstance().SetMaxBrightnessNit(SET_MAX_BRIGHTNESS_NIT, 2);
+    // A nit above any panel's full range so the mapped max level never clamps current brightness.
+    const uint32_t NIT_ABOVE_FULL_RANGE = 3000;
+    bool ret = DisplayPowerMgrClient::GetInstance().SetMaxBrightnessNit(NIT_ABOVE_FULL_RANGE, 2);
     EXPECT_TRUE(ret);
     WaitDimmingDone();
     uint32_t brightness = DisplayPowerMgrClient::GetInstance().GetBrightness();
     EXPECT_EQ(SET_BRIGHTNESS, brightness);
-    DisplayPowerMgrClient::GetInstance().SetMaxBrightnessNit(SET_BRIGHTNESS_NIT, 1);
+    DisplayPowerMgrClient::GetInstance().SetMaxBrightnessNit(NIT_ABOVE_FULL_RANGE, 1);
 }
 
 /**
