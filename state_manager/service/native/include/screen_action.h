@@ -31,7 +31,7 @@ namespace OHOS {
 namespace DisplayPowerMgr {
 class ScreenAction {
 public:
-    ScreenAction(uint32_t displayId);
+    explicit ScreenAction(uint32_t displayId);
     ~ScreenAction() = default;
 
     static uint32_t GetDefaultDisplayId();
