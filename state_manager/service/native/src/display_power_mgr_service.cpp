@@ -171,6 +171,7 @@ void DisplayPowerMgrService::HandleBootBrightness()
 
 void DisplayPowerMgrService::SetBootCompletedBrightness()
 {
+#ifndef DISPLAY_MANAGER_ENABLE_MULTI_SCREEN_STATE
     uint32_t mainDisplayId = GetMainDisplayIdInner();
     uint32_t currentDisplayId = BrightnessManager::Get().GetCurrentDisplayId(mainDisplayId);
     auto state = GetDisplayStateInner(mainDisplayId);
@@ -178,6 +179,12 @@ void DisplayPowerMgrService::SetBootCompletedBrightness()
     BrightnessManager::Get().SetDisplayState(currentDisplayId, state, 0);
     BrightnessManager::Get().ProcessOnFirstBooted();
     DISPLAY_HILOGI(FEAT_BRIGHTNESS, "SetBootCompletedBrightness currentDisplayId=%{public}d", currentDisplayId);
+#else
+    // Multi-screen: each ext is bound to its displayId by Init, and state is synced by
+    // SetDisplayStateInner/SetMultiScreenDisplayStateInner, so boot only needs ProcessOnFirstBooted.
+    BrightnessManager::Get().ProcessOnFirstBooted();
+    DISPLAY_HILOGI(FEAT_BRIGHTNESS, "SetBootCompletedBrightness multi-screen done");
+#endif
 }
 
 void DisplayPowerMgrService::RegisterSettingObservers()
