@@ -28,10 +28,7 @@
 
 namespace OHOS {
 namespace DisplayPowerMgr {
-/**
- * One instance per registered display. The service pushes an AUTO_ADJUST_SWITCH event to it and the stub
- * fans the event out to every JS listener registered on that display.
- */
+/** Receives AUTO_ADJUST_SWITCH events of one display and fans them out to its JS listeners. */
 class AutoModeListenerStub : public DisplayBrightnessListenerStub {
 public:
     explicit AutoModeListenerStub(uint32_t displayId) : displayId_(displayId) {}
@@ -43,15 +40,9 @@ private:
 };
 
 /**
- * Process-wide registry that bridges JS listeners to the service-side data change listener.
- *
- * For every display only the first JS listener triggers RegisterDataChangeListener; later listeners on the
- * same display share that single service registration. The service registration is dropped once the last
- * JS listener of that display is gone (or its napi_env is destroyed).
- *
- * Registering and unregistering are serialised: the whole operation, including the blocking IPC, is
- * performed while mutex_ is held, so a second register/unregister only starts after the previous one
- * returned. This keeps the registry free of in-flight registration state.
+ * Process-wide registry that bridges JS listeners to the service-side data change listener. Only the first
+ * listener of a display registers with the service, and the registration is dropped with its last listener.
+ * Registration keeps its blocking IPC under mutex_, which is waited for at most LOCK_WAIT_TIME_MS.
  */
 class BrightnessListenerManager {
 public:
@@ -87,7 +78,7 @@ private:
     void EnsureCleanupHook(napi_env env);
     static void CleanupHook(void* arg);
 
-    std::mutex mutex_;
+    std::timed_mutex mutex_;
     int32_t nextListenerId_ {30000};
     std::map<uint32_t, DisplayListeners> displays_;
     std::set<napi_env> hookedEnvs_;

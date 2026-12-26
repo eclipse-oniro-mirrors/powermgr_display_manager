@@ -26,7 +26,6 @@
 #include "display_common.h"
 #include "display_log.h"
 #include "display_power_mgr_client.h"
-#include "ipc_sync_call.h"
 #include "power_mgr_client.h"
 #ifdef HAS_DFX_HIVIEW_PART
 #include "xpower_event_js.h"
@@ -187,14 +186,9 @@ static napi_value SetKeepScreenOn(napi_env env, napi_callback_info info)
 
 static napi_value QueryFeatureSupport(napi_env env, BrightnessFeatureType feature)
 {
-    auto result = TrySyncCallWithTimeout([feature]() {
-        return DisplayPowerMgrClient::GetInstance().GetFeatureSupport(feature);
-    }, "GetFeatureSupport");
-    if (!result.has_value()) {
-        return Brightness::ThrowNapiError(env, DisplayErrors::ERR_CONNECTION_FAIL);
-    }
+    bool result = DisplayPowerMgrClient::GetInstance().GetFeatureSupport(feature);
     napi_value supported = nullptr;
-    napi_get_boolean(env, *result, &supported);
+    napi_get_boolean(env, result, &supported);
     return supported;
 }
 

@@ -22,7 +22,6 @@
 #include "display_log.h"
 #include "display_power_mgr_client.h"
 #include "extract_napi_args.h"
-#include "ipc_sync_call.h"
 
 using namespace OHOS::PowerMgr;
 
@@ -103,13 +102,7 @@ napi_value Brightness::SetValue(napi_callback_info& info)
     DISPLAY_HILOGI(FEAT_BRIGHTNESS, "Set brightness: id=%{public}u, %{public}d, %{public}d",
         id, clamped, isContinuous);
 
-    auto result = TrySyncCallWithTimeout([clamped, isContinuous, id]() {
-        return DisplayPowerMgrClient::GetInstance().SetBrightness(clamped, id, isContinuous);
-    }, "SetValue");
-    if (!result.has_value()) {
-        return result_.ThrowError(env_, DisplayErrors::ERR_CONNECTION_FAIL);
-    }
-    if (!*result) {
+    if (!DisplayPowerMgrClient::GetInstance().SetBrightness(clamped, id, isContinuous)) {
         DisplayErrors error = DisplayPowerMgrClient::GetInstance().GetError();
         return result_.ThrowError(env_, error == DisplayErrors::ERR_OK ? DisplayErrors::ERR_CONNECTION_FAIL : error);
     }
@@ -127,10 +120,7 @@ napi_value Brightness::SetAutoModeEnabled(napi_callback_info& info)
     uint32_t id = displayId.value_or(0);
     bool autoModeEnabled = enable;
     DISPLAY_HILOGD(FEAT_BRIGHTNESS, "Set auto mode: id=%{public}u, enable=%{public}d", id, autoModeEnabled);
-    auto result = TrySyncCallWithTimeout([autoModeEnabled, id]() {
-        return DisplayPowerMgrClient::GetInstance().AutoAdjustBrightness(autoModeEnabled, id);
-    }, "SetAutoModeEnabled");
-    if (!result.has_value() || !*result) {
+    if (!DisplayPowerMgrClient::GetInstance().AutoAdjustBrightness(autoModeEnabled, id)) {
         return result_.ThrowError(env_, DisplayErrors::ERR_CONNECTION_FAIL);
     }
     return nullptr;
@@ -145,14 +135,9 @@ napi_value Brightness::GetAutoModeEnabled(napi_callback_info& info)
     }
 
     uint32_t id = displayId.value_or(0);
-    auto result = TrySyncCallWithTimeout([id]() {
-        return DisplayPowerMgrClient::GetInstance().IsAutoAdjustBrightness(id);
-    }, "GetAutoModeEnabled");
-    if (!result.has_value()) {
-        return result_.ThrowError(env_, DisplayErrors::ERR_CONNECTION_FAIL);
-    }
+    bool result = DisplayPowerMgrClient::GetInstance().IsAutoAdjustBrightness(id);
     napi_value enabled = nullptr;
-    napi_get_boolean(env_, *result, &enabled);
+    napi_get_boolean(env_, result, &enabled);
     return enabled;
 }
 
